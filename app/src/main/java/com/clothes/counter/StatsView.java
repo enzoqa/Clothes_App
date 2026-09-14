@@ -119,7 +119,8 @@ public class StatsView extends FrameLayout {
 
         List<Db.Group> groups = db.loadAll();
         // 本期按「期号」直接汇总；其余口径按「期号 + 日期区间」
-        Map<Long, Integer> counts = (mode == MODE_BATCH)
+        // 用 long 接：区间内的 SUM 是跨天累加，可能超过 int 上限
+        Map<Long, Long> counts = (mode == MODE_BATCH)
                 ? db.sizeCountsInBatch(b.id)
                 : db.sizeCounts(b.id, from, to);
 
@@ -180,7 +181,7 @@ public class StatsView extends FrameLayout {
         }
     }
 
-    private View groupCard(Context c, Db.Group g, long total, Map<Long, Integer> counts, long grand) {
+    private View groupCard(Context c, Db.Group g, long total, Map<Long, Long> counts, long grand) {
         LinearLayout card = Ui.col(c);
         card.setBackground(Ui.round(18, Ui.CARD, c));
         card.setElevation(Ui.dp(c, 2));
@@ -257,7 +258,7 @@ public class StatsView extends FrameLayout {
                 if (mode != MODE_DAY && !s.sizes.isEmpty()) {
                     FlowLayout chips = new FlowLayout(c, 6, 6);
                     for (Db.Size z : s.sizes) {
-                        int v = n(counts, z.id);
+                        long v = n(counts, z.id);
                         TextView chip = Ui.tv(c, z.name + " " + v + "件", 11,
                                 v > 0 ? Ui.PRIMARY_DEEP : 0xFFAAB0C4);
                         chip.setBackground(Ui.round(9, Ui.SOFT, c));
@@ -285,8 +286,8 @@ public class StatsView extends FrameLayout {
         return box;
     }
 
-    private static int n(Map<Long, Integer> m, long id) {
-        Integer v = m.get(id);
+    private static long n(Map<Long, Long> m, long id) {
+        Long v = m.get(id);
         return v == null ? 0 : v;
     }
 }

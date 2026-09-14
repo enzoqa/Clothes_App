@@ -206,7 +206,16 @@ public class Db extends SQLiteOpenHelper {
     //   2. 所谓「旧代码照常读写」也不成立 —— v1 的 record 表没有 batch_id 列，旧代码根本插不进去。
     // 所以让它明确失败：装回正确的新版本即可，不要去建议用户清数据。
 
-    /** 把老版的「第N期」这类默认名改成「M月第K次」，同月内不重复。 */
+    /**
+     * 把老版的「第N期」这类默认名改成「M月第K次」，同月内不重复。
+     * <p>
+     * **必须两轮**：先把全表里已经占用的序号扫完，再动手改名。
+     * 如果边扫边改，排在后面的用户期名（比如他自己建的「9月第1次」）还没被统计到，
+     * 前面的「第1期」就会被改成同一个名字，撞名。
+     * <p>
+     * 另外老自动名的数字（「第1期」里的 1）不参与序号计算 —— 那是一套已经废弃的编号，
+     * 把它算进 used 会让第一期的名字凭空跳到「第2次」。
+     */
     private static void renameAutoBatches(SQLiteDatabase db) {
         List<Long> ids = new ArrayList<>();
         List<String> days = new ArrayList<>();
@@ -219,17 +228,26 @@ public class Db extends SQLiteOpenHelper {
         }
         c.close();
 
+        // 第一轮：把每个月的已占用序号全部扫出来，只认「M月第K次」形式的名字
         Map<String, Integer> used = new HashMap<>();
+        List<Integer> needRename = new ArrayList<>();
         for (int i = 0; i < ids.size(); i++) {
-            String ym = monthKey(days.get(i));
             String name = names.get(i);
-            int k = seqOf(name);
-            if (k > 0) {
-                Integer cur = used.get(ym);
-                if (cur == null || k > cur) used.put(ym, k);
+            if (isOldAutoName(name)) {
+                needRename.add(i);
+                continue;
             }
-            if (!isOldAutoName(name)) continue;
-            int next = (used.containsKey(ym) ? used.get(ym) : 0) + 1;
+            String ym = monthKey(days.get(i));
+            int k = seqOf(name);
+            Integer cur = used.get(ym);
+            if (k > 0 && (cur == null || k > cur)) used.put(ym, k);
+        }
+
+        // 第二轮：按时间顺序依次取名，取到就立刻占住，保证同月内不撞
+        for (int i : needRename) {
+            String ym = monthKey(days.get(i));
+            Integer cur = used.get(ym);
+            int next = (cur == null ? 0 : cur) + 1;
             used.put(ym, next);
             ContentValues cv = new ContentValues();
             cv.put("name", monthName(ym, next));
@@ -523,24 +541,25 @@ public class Db extends SQLiteOpenHelper {
      * 统计「本期」必须走这个：补录可以把一笔账记到建期日之前，
      * 若按「建期日~今天」去卡区间，那些补录的账会被漏掉。
      */
-    public Map<Long, Integer> sizeCountsInBatch(long batchId) {
-        Map<Long, Integer> m = new HashMap<>();
+    public Map<Long, Long> sizeCountsInBatch(long batchId) {
+        Map<Long, Long> m = new HashMap<>();
         Cursor c = getReadableDatabase().rawQuery(
                 "SELECT szid, SUM(cnt) FROM record WHERE batch_id=? GROUP BY szid",
                 new String[]{String.valueOf(batchId)});
-        while (c.moveToNext()) m.put(c.getLong(0), c.getInt(1));
+        // 必须 getLong：SUM 在 SQLite 里是 64 位，getInt 会把跨日累计截断成负数
+        while (c.moveToNext()) m.put(c.getLong(0), c.getLong(1));
         c.close();
         return m;
     }
 
-    /** 某一期里、某区间内每个尺码的件数合计：sizeId -> cnt。 */
-    public Map<Long, Integer> sizeCounts(long batchId, String from, String to) {
-        Map<Long, Integer> m = new HashMap<>();
+    /** 某一期里、某区间内每个尺码的件数合计：sizeId -> cnt（跨天累加，必须用 long）。 */
+    public Map<Long, Long> sizeCounts(long batchId, String from, String to) {
+        Map<Long, Long> m = new HashMap<>();
         Cursor c = getReadableDatabase().rawQuery(
                 "SELECT szid, SUM(cnt) FROM record"
                         + " WHERE batch_id=? AND day>=? AND day<=? GROUP BY szid",
                 new String[]{String.valueOf(batchId), from, to});
-        while (c.moveToNext()) m.put(c.getLong(0), c.getInt(1));
+        while (c.moveToNext()) m.put(c.getLong(0), c.getLong(1));
         c.close();
         return m;
     }
@@ -551,11 +570,15 @@ public class Db extends SQLiteOpenHelper {
      * 以前是 4 条独立 SELECT（当日 / 本周 / 本月 / 本期总数），每按一次加减都要跑一遍；
      * 这里用 SUM(CASE WHEN ...) 把四种口径压进一次扫描，刷新由约 4 次查询降到 1 次。
      * 本期累计是按尺码汇总后相加，等同于整期的 SUM(cnt)，不会漏掉结构里已经删掉的老尺码的账。
+     * <p>
+     * 四个数一律是 long：本周 / 本月 / 本期都是**跨天累加**，
+     * 每天各自封顶在 int 不代表加起来不溢出（今天 2147483647 + 昨天 1 就超了）。
+     * SQLite 的 SUM 本来就是 64 位，用 getInt 读等于自己把它截断成负数。
      */
-    public Map<Long, int[]> sizeStats(long batchId, String day,
-                                      String weekFrom, String weekTo,
-                                      String monthFrom, String monthTo) {
-        Map<Long, int[]> m = new HashMap<>();
+    public Map<Long, long[]> sizeStats(long batchId, String day,
+                                       String weekFrom, String weekTo,
+                                       String monthFrom, String monthTo) {
+        Map<Long, long[]> m = new HashMap<>();
         Cursor c = getReadableDatabase().rawQuery(
                 "SELECT szid,"
                         + " SUM(CASE WHEN day=? THEN cnt ELSE 0 END),"
@@ -566,7 +589,7 @@ public class Db extends SQLiteOpenHelper {
                 new String[]{day, weekFrom, weekTo, monthFrom, monthTo,
                         String.valueOf(batchId)});
         while (c.moveToNext()) {
-            m.put(c.getLong(0), new int[]{c.getInt(1), c.getInt(2), c.getInt(3), c.getInt(4)});
+            m.put(c.getLong(0), new long[]{c.getLong(1), c.getLong(2), c.getLong(3), c.getLong(4)});
         }
         c.close();
         return m;
@@ -646,20 +669,46 @@ public class Db extends SQLiteOpenHelper {
 
     // ------------------------------------------------------------ 组
 
+    /**
+     * 新建分组。重名在这里直接拒绝 —— 界面也会先拦一道并给出更友好的提示，
+     * 但唯一性不能只靠某个调用方记得检查。
+     *
+     * @throws IllegalArgumentException 名字已被占用
+     */
     public long addGroup(String name) {
+        if (name != null && groupNameTaken(name, -1)) {
+            throw new IllegalArgumentException("分组名「" + name + "」已存在");
+        }
         ContentValues cv = new ContentValues();
         cv.put("name", name);
         cv.put("sort", nextSort("grp", ""));
         return getWritableDatabase().insertOrThrow("grp", null, cv);
     }
 
+    /**
+     * 重命名分组。改名撞到别的分组同样拒绝（改回自己原来的名字不算重名）。
+     *
+     * @throws IllegalArgumentException 名字已被别的分组占用
+     */
     public void renameGroup(long id, String name) {
+        if (name != null && groupNameTaken(name, id)) {
+            throw new IllegalArgumentException("分组名「" + name + "」已存在");
+        }
         ContentValues cv = new ContentValues();
         cv.put("name", name);
         getWritableDatabase().update("grp", cv, "id=?", new String[]{String.valueOf(id)});
     }
 
-    public void deleteGroup(long id) {
+    /**
+     * 删分组（连同款式、尺码）。**只要下面记过账就整体拒绝**，一条账都不动。
+     * <p>
+     * 保护写在这里而不是只写在界面上：界面只是「先问一句」，真正的安全底线得由数据层守，
+     * 否则换个调用方（脚本、以后的批量操作）就能绕过，历史账目会跟着被物理删掉。
+     *
+     * @return true 删掉了；false 表示有计数记录，拒绝删除
+     */
+    public boolean deleteGroup(long id) {
+        if (groupHasRecords(id)) return false;
         SQLiteDatabase d = getWritableDatabase();
         d.beginTransaction();
         try {
@@ -668,6 +717,7 @@ public class Db extends SQLiteOpenHelper {
             }
             d.delete("grp", "id=?", new String[]{String.valueOf(id)});
             d.setTransactionSuccessful();
+            return true;
         } finally {
             d.endTransaction();
         }
@@ -700,17 +750,25 @@ public class Db extends SQLiteOpenHelper {
         getWritableDatabase().update("style", cv, "id=?", new String[]{String.valueOf(id)});
     }
 
-    public void deleteStyle(long id) {
+    /**
+     * 删款式（连同尺码）。记过账就整体拒绝。
+     *
+     * @return true 删掉了；false 表示有计数记录，拒绝删除
+     */
+    public boolean deleteStyle(long id) {
+        if (styleHasRecords(id)) return false;
         SQLiteDatabase d = getWritableDatabase();
         d.beginTransaction();
         try {
             deleteStyleInner(d, id);
             d.setTransactionSuccessful();
+            return true;
         } finally {
             d.endTransaction();
         }
     }
 
+    /** 内部用：只在已确认该款式下没有账目时调用。 */
     private void deleteStyleInner(SQLiteDatabase d, long styleId) {
         for (Long szid : idsIn(d, "SELECT id FROM size WHERE stid=?", String.valueOf(styleId))) {
             d.delete("record", "szid=?", new String[]{String.valueOf(szid)});
@@ -731,13 +789,20 @@ public class Db extends SQLiteOpenHelper {
         getWritableDatabase().update("size", cv, "id=?", new String[]{String.valueOf(id)});
     }
 
-    public void deleteSize(long id) {
+    /**
+     * 删尺码。记过账就拒绝。
+     *
+     * @return true 删掉了；false 表示有计数记录，拒绝删除
+     */
+    public boolean deleteSize(long id) {
+        if (sizeHasRecords(id)) return false;
         SQLiteDatabase d = getWritableDatabase();
         d.beginTransaction();
         try {
             d.delete("record", "szid=?", new String[]{String.valueOf(id)});
             d.delete("size", "id=?", new String[]{String.valueOf(id)});
             d.setTransactionSuccessful();
+            return true;
         } finally {
             d.endTransaction();
         }

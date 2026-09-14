@@ -445,6 +445,10 @@ public final class Ui {
         } catch (SQLiteException e) {
             toast(c, "保存失败，请重试");
             return false;
+        } catch (IllegalArgumentException e) {
+            // 数据层的业务校验没过（例如分组重名）。Db 自己也挡了一道，消息可以直接给用户看。
+            toast(c, e.getMessage() != null ? e.getMessage() : "内容不合法");
+            return false;
         }
     }
 

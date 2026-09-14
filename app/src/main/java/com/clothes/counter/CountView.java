@@ -529,14 +529,14 @@ public class CountView extends FrameLayout {
         if (b == null) return;
         long bid = b.id;
 
-        // 当日 / 本周 / 本月 / 本期累计四种口径，一次聚合查询拿全
-        Map<Long, int[]> stats = db.sizeStats(bid, day,
+        // 当日 / 本周 / 本月 / 本期累计四种口径，一次聚合查询拿全（都是 long，跨天累加会超过 int）
+        Map<Long, long[]> stats = db.sizeStats(bid, day,
                 Dates.weekStart(day), Dates.weekEnd(day),
                 Dates.monthStart(day), Dates.monthEnd(day));
 
         // 本期累计取全体尺码之和，等于整期的 SUM(cnt)
         long grandBatch = 0;
-        for (int[] v : stats.values()) grandBatch += v[3];
+        for (long[] v : stats.values()) grandBatch += v[3];
 
         dateLabel.setText(Dates.pretty(day) + (Dates.isToday(day) ? " · 今天" : ""));
         batchLabel.setText(b.name + " · 累计 " + grandBatch + " 件");
@@ -547,10 +547,10 @@ public class CountView extends FrameLayout {
             for (Db.Style s : g.styles) {
                 long st = 0, sw = 0, sm = 0;
                 for (Db.Size z : s.sizes) {
-                    int[] v = stats.get(z.id);
-                    int a = v == null ? 0 : v[0];
-                    int c = v == null ? 0 : v[1];
-                    int e = v == null ? 0 : v[2];
+                    long[] v = stats.get(z.id);
+                    long a = v == null ? 0 : v[0];
+                    long c = v == null ? 0 : v[1];
+                    long e = v == null ? 0 : v[2];
                     st += a;
                     sw += c;
                     sm += e;

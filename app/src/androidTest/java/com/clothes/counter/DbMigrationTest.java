@@ -36,12 +36,24 @@ public class DbMigrationTest {
     public void setUp() {
         Context ctx = InstrumentationRegistry.getInstrumentation().getTargetContext();
         file = new File(ctx.getCacheDir(), "migration_test.db");
-        if (file.exists()) assertTrue(file.delete());
+        deleteDbFiles(file);
     }
 
     @After
     public void tearDown() {
-        if (file != null && file.exists()) file.delete();
+        deleteDbFiles(file);
+    }
+
+    /**
+     * 临时库放在 cacheDir，不是 databases 目录，Context.deleteDatabase() 管不到，
+     * 所以必须自己把 -journal / -wal / -shm 这些侧车文件一起删干净，别在设备上留残留。
+     */
+    private static void deleteDbFiles(File f) {
+        if (f == null) return;
+        for (String suffix : new String[]{"", "-journal", "-wal", "-shm"}) {
+            File x = new File(f.getPath() + suffix);
+            if (x.exists()) assertTrue("删不掉：" + x.getName(), x.delete());
+        }
     }
 
     // ------------------------------------------------------------ v1 → v3
@@ -98,6 +110,10 @@ public class DbMigrationTest {
             assertEquals("老名字要换成「M月第K次」形式", 0, count(db,
                     "SELECT COUNT(*) FROM batch WHERE name LIKE '第%期'"));
             assertTrue("期名不能为空", scalar(db, "SELECT COUNT(*) FROM batch WHERE name=''") == 0);
+            // 第 1 期就是第 1 次：老自动名里的数字属于已经废弃的编号，不该参与序号计算，
+            // 否则第一期的名字会凭空跳到「9月第2次」
+            assertEquals("「第1期」应改名为「9月第1次」", 1, count(db,
+                    "SELECT COUNT(*) FROM batch WHERE name='9月第1次'"));
         } finally {
             db.close();
         }
@@ -107,6 +123,14 @@ public class DbMigrationTest {
 
     /** v2：已经有「期」了，但默认期名还是「第N期」。 */
     private SQLiteDatabase openV2() {
+        return openV2("客户A");
+    }
+
+    /**
+     * @param plainName 第二条期的名字。传一个「M月第K次」形式的名字，就能构造出
+     *                  「老自动名和用户已有名字撞车」的场景。
+     */
+    private SQLiteDatabase openV2(String plainName) {
         SQLiteDatabase db = SQLiteDatabase.openOrCreateDatabase(file, null);
         db.execSQL("CREATE TABLE grp(id INTEGER PRIMARY KEY AUTOINCREMENT,"
                 + " name TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0)");
@@ -124,7 +148,9 @@ public class DbMigrationTest {
         db.execSQL("INSERT INTO style(id,gid,code,name,sort) VALUES(1,1,'8123','圆领T恤',1)");
         db.execSQL("INSERT INTO size(id,stid,name,sort) VALUES(1,1,'-1',1)");
         db.execSQL("INSERT INTO batch(id,name,start_day,created) VALUES"
-                + "(1,'第1期','2026-09-10',0),(2,'客户A','2026-09-12',0)");
+                + "(1,'第1期','2026-09-10',0)");
+        db.execSQL("INSERT INTO batch(id,name,start_day,created) VALUES(2,?,'2026-09-12',0)",
+                new Object[]{plainName});
         // 合计 4+6 = 10
         db.execSQL("INSERT INTO record(batch_id,szid,day,cnt) VALUES"
                 + "(1,1,'2026-09-10',4),(2,1,'2026-09-12',6)");
@@ -168,6 +194,34 @@ public class DbMigrationTest {
             assertFalse("每期名字必须唯一", count(db,
                     "SELECT COUNT(*) FROM batch") != scalar(db,
                     "SELECT COUNT(DISTINCT name) FROM batch"));
+        } finally {
+            db.close();
+        }
+    }
+
+    /**
+     * 撞名场景：用户自己先建了一期叫「9月第1次」，「第1期」也在 9 月。
+     * 如果一边扫一边改，扫到「第1期」时还没看到后面那条用户期名，就会改成同一个名字。
+     */
+    @Test
+    public void v2升到v3_自动名不会改成已经被占用的名字() {
+        SQLiteDatabase db = openV2("9月第1次");
+        try {
+            int rowsBefore = count(db, "SELECT COUNT(*) FROM record");
+            long sumBefore = scalar(db, "SELECT IFNULL(SUM(cnt),0) FROM record");
+
+            Db.migrate(db, 2, 3);
+
+            assertEquals("用户那一期的名字不能被改", 1, count(db,
+                    "SELECT COUNT(*) FROM batch WHERE name='9月第1次'"));
+            assertEquals("「第1期」不能改成同一个名字", 0, count(db,
+                    "SELECT COUNT(*) FROM batch WHERE name='第1期'"));
+            assertEquals("自动名要顺延到「9月第2次」", 1, count(db,
+                    "SELECT COUNT(*) FROM batch WHERE name='9月第2次'"));
+            assertTrue("两个期名必须唯一", count(db, "SELECT COUNT(*) FROM batch")
+                    == scalar(db, "SELECT COUNT(DISTINCT name) FROM batch"));
+            assertEquals("账目条数不变", rowsBefore, count(db, "SELECT COUNT(*) FROM record"));
+            assertEquals("合计不变", sumBefore, scalar(db, "SELECT IFNULL(SUM(cnt),0) FROM record"));
         } finally {
             db.close();
         }

@@ -15,8 +15,6 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import java.io.File;
-
 /**
  * 写入与重名校验测试。
  * <p>
@@ -40,8 +38,8 @@ public class DbWriteTest {
     @Before
     public void setUp() {
         ctx = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        File f = ctx.getDatabasePath(TEST_DB);
-        if (f.exists()) f.delete();
+        // deleteDatabase 会连 -journal / -wal / -shm 一起清，避免在设备上留残留
+        ctx.deleteDatabase(TEST_DB);
         // 首次访问会走 onCreate：建表 + 一份示例结构（1组 / 8123 / -1 -2 -3）
         db = new Db(ctx, TEST_DB);
     }
@@ -49,8 +47,7 @@ public class DbWriteTest {
     @After
     public void tearDown() {
         if (db != null) db.close();
-        File f = ctx.getDatabasePath(TEST_DB);
-        if (f.exists()) f.delete();
+        ctx.deleteDatabase(TEST_DB);
     }
 
     // ------------------------------------------------------------ 分组重名
@@ -67,6 +64,32 @@ public class DbWriteTest {
 
         assertEquals("重命名时不该把自己算成重名", false, db.groupNameTaken("B组", other));
         assertTrue("重命名撞到别人已用的名字要挡住", db.groupNameTaken(seed.name, other));
+    }
+
+    @Test
+    public void 分组重名由数据层自己挡住_不是只靠界面() {
+        Db.Group seed = db.loadAll().get(0);
+
+        try {
+            db.addGroup(seed.name);
+            fail("重名分组应当被数据层拒绝");
+        } catch (IllegalArgumentException expected) {
+            // 正确：唯一性不能只靠调用方记得检查
+        }
+        assertEquals("被拒绝之后不能多出分组", 1, db.loadAll().size());
+
+        long b = db.addGroup("B组");
+        try {
+            db.renameGroup(b, seed.name);
+            fail("重命名撞到已有分组应当被拒绝");
+        } catch (IllegalArgumentException expected) {
+            // 正确
+        }
+        assertEquals("名字没被改掉", true, db.groupNameTaken("B组", -1));
+
+        // 改回自己原来的名字不算重名
+        db.renameGroup(b, "B组");
+        assertEquals(true, db.groupNameTaken("B组", -1));
     }
 
     // ------------------------------------------------------------ 写失败必须抛

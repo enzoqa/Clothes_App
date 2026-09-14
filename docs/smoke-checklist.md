@@ -1,5 +1,8 @@
 # 衣物计数 · 真机冒烟清单
 
+> **⚠️ 先备份。** 「卸载重装」和 `connectedDebugAndroidTest` 都会清掉设备上的账目。
+> 开始前请在管理页点一次「⇩ 导出全部账目（CSV）」，把账留一份。
+
 一次完整走查约 10 分钟。**核心判据只有一条：数据库合计 = 页面合计 = CSV 合计。**
 
 - 数据合计可以用「管理 → 计数期」里的「已计 N 件」当数据库口径。
@@ -12,7 +15,7 @@
 
 | # | 步骤 | 预期 |
 | --- | --- | --- |
-| 0.1 | 卸载旧版 → 装新版，首次打开 | 直接能进，不闪退；自动有一期「M月第K次」和示例分组「1组 / 8123」 |
+| 0.1 | 卸载旧版 → 装新版，首次打开（**卸载会清掉账目，先导出 CSV 备份**） | 直接能进，不闪退；自动有一期「M月第K次」和示例分组「1组 / 8123」 |
 | 0.2 | 如果是**覆盖安装**老版本，先记下老版的「计数期」合计 | 升级后合计一字不差 |
 
 ## 1. 计数主流程
@@ -127,20 +130,41 @@
 
 > 10.6 / 10.7 对应「款式货号、尺码、期名都有重名保护，唯独分组没有」这个缺口，已补齐。
 
+## ⚠️ 跑自动化测试前先看这条（会动到设备上的 App）
+
+**`connectedDebugAndroidTest` 会卸载/重装目标包，等于把该设备上的账目清掉。**
+存着真实账目的手机**绝对不要**跑它。
+
+- 只想跑仪器测试 → **用专用模拟器或专用测试机**：
+  ```bash
+  ANDROID_SERIAL=emulator-5554 ./gradlew connectedDebugAndroidTest
+  ```
+- 必须在装着真实账目的真机上验证 → **手动装测试包 + 直接 am instrument，不要走 Gradle 的安装任务**
+  （手动 `install -r` 是覆盖安装，不动数据；Gradle 的 `connectedAndroidTest` 才会清）：
+  ```bash
+  adb install -r -t app/build/outputs/apk/debug/app-debug.apk
+  adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+  adb shell am instrument -w -r com.clothes.counter.test/androidx.test.runner.AndroidJUnitRunner
+  ```
+- 无论如何，**跑之前先把账目导出 CSV 备份一份**（管理页 →「导出全部账目」）。
+- 仪器测试自己用的是独立库文件（`period_test.db` / `write_test.db`）和 cacheDir 里的临时库，
+  跑完会连 `-journal` / `-wal` / `-shm` 一起删掉，不碰 `clothes.db`。
+
 ## 附：自动化测试怎么跑
 
 ```bash
-# 日期计算 18 条 + CSV 转义 8 条（纯 JVM，秒级）
+# 日期计算 18 条 + CSV 转义 8 条（纯 JVM，秒级、不碰设备）
 ./gradlew testDebugUnitTest
-
-# 数据库迁移 / 跨期计数 / 件数上限 / 重名与写失败（需连真机，18 条）
-./gradlew connectedDebugAndroidTest
 
 # 质量门禁：必须是 0 error，否则构建失败
 ./gradlew lintDebug
 
 # 完整构建
 ./gradlew assembleDebug
+
+# 仪器测试（数据库迁移 / 跨期计数 / 件数上限 / 跨日累计 / 删除保护 / 重名与写失败，23 条）
+# ⚠️ 只能在模拟器或专用测试机上用下面这条；真机请按上一节手动装 + am instrument
+./gradlew connectedDebugAndroidTest
 ```
 
 ### 想证明「一次刷新只查 1 次库」可以这样做
@@ -163,8 +187,11 @@ adb shell logcat -d | grep SQLiteTime
 连了多台设备时用 `ANDROID_SERIAL=<序列号>` 指定，例如：
 
 ```bash
-ANDROID_SERIAL=93bd5e49 ./gradlew connectedDebugAndroidTest
+ANDROID_SERIAL=emulator-5554 ./gradlew connectedDebugAndroidTest
 ```
+
+> 小米/红米真机常报 `INSTALL_FAILED_USER_RESTRICTED: Install canceled by user`，
+> 需要在 设置 → 更多设置 → 开发者选项 里打开「USB 安装」（该授权有时会自己失效，重开即可）。
 
 > 小米 / 红米机型注意：开发者选项里的「USB 安装」要打开，否则 Gradle 装包会报
 > `INSTALL_FAILED_USER_RESTRICTED`。遇到这个报错时先手动

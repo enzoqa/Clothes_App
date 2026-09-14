@@ -13,7 +13,6 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import java.io.File;
 import java.util.List;
 import java.util.Map;
 
@@ -37,8 +36,9 @@ public class CountPeriodTest {
     @Before
     public void setUp() {
         ctx = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        File f = ctx.getDatabasePath(TEST_DB);
-        if (f.exists()) f.delete();
+        // 用 deleteDatabase 而不是删主文件：它会连 -journal / -wal / -shm 一起清掉，
+        // 只 delete 主文件会在设备上留下 journal 残留。
+        ctx.deleteDatabase(TEST_DB);
         // 首次访问会走 onCreate：建表 + 一份示例结构（1组 / 8123 / -1 -2 -3）和一期
         db = new Db(ctx, TEST_DB);
     }
@@ -46,8 +46,7 @@ public class CountPeriodTest {
     @After
     public void tearDown() {
         if (db != null) db.close();
-        File f = ctx.getDatabasePath(TEST_DB);
-        if (f.exists()) f.delete();
+        ctx.deleteDatabase(TEST_DB);
     }
 
     /** 示例结构里第一个尺码的 id。 */
@@ -151,13 +150,13 @@ public class CountPeriodTest {
         db.addCount(sz, Dates.prevDay(today), 4);
         long bid = db.batchIdOf(today);
 
-        Map<Long, int[]> stats = db.sizeStats(bid, today, weekFrom, weekTo, monthFrom, monthTo);
-        int[] v = stats.get(sz);
+        Map<Long, long[]> stats = db.sizeStats(bid, today, weekFrom, weekTo, monthFrom, monthTo);
+        long[] v = stats.get(sz);
         assertEquals("聚合结果里必须有这个尺码", true, v != null);
 
         assertEquals(db.sizeCounts(bid, today, today).get(sz).intValue(), v[0]);
-        assertEquals(db.sizeCounts(bid, weekFrom, weekTo).get(sz).intValue(), v[1]);
-        assertEquals(db.sizeCounts(bid, monthFrom, monthTo).get(sz).intValue(), v[2]);
+        assertEquals(db.sizeCounts(bid, weekFrom, weekTo).get(sz).longValue(), v[1]);
+        assertEquals(db.sizeCounts(bid, monthFrom, monthTo).get(sz).longValue(), v[2]);
         assertEquals(db.batchTotal(bid), (long) v[3]);
         assertEquals(3, v[0]);
     }
@@ -172,10 +171,10 @@ public class CountPeriodTest {
         long newBatch = db.newBatch("第二期");
         db.addCount(sz, today, 2);
 
-        Map<Long, int[]> oldStats = db.sizeStats(oldBatch, today,
+        Map<Long, long[]> oldStats = db.sizeStats(oldBatch, today,
                 Dates.weekStart(today), Dates.weekEnd(today),
                 Dates.monthStart(today), Dates.monthEnd(today));
-        Map<Long, int[]> newStats = db.sizeStats(newBatch, today,
+        Map<Long, long[]> newStats = db.sizeStats(newBatch, today,
                 Dates.weekStart(today), Dates.weekEnd(today),
                 Dates.monthStart(today), Dates.monthEnd(today));
 
@@ -202,6 +201,91 @@ public class CountPeriodTest {
         assertEquals(true, db.groupHasRecords(g.id));
         assertEquals(true, db.styleHasRecords(s.id));
         assertEquals(true, db.sizeHasRecords(sz));
+    }
+
+    /**
+     * 直接调数据层的删除方法，账目也必须纹丝不动。
+     * hasRecords() 只说明「能问出来」，真正会删账的是 delete*()，所以必须真的调一次。
+     */
+    @Test
+    public void 真去调用删除也删不掉有账的组款式尺码() {
+        long sz = firstSizeId();
+        Db.Group g = db.loadAll().get(0);
+        Db.Style s = g.styles.get(0);
+        String today = Dates.today();
+        db.addCount(sz, today, 7);
+        long bid = db.batchIdOf(today);
+
+        int groupsBefore = db.loadAll().size();
+        int stylesBefore = db.loadAll().get(0).styles.size();
+        int sizesBefore = db.loadAll().get(0).styles.get(0).sizes.size();
+
+        assertEquals("有账的组不能删", false, db.deleteGroup(g.id));
+        assertEquals("有账的款式不能删", false, db.deleteStyle(s.id));
+        assertEquals("有账的尺码不能删", false, db.deleteSize(sz));
+
+        assertEquals("分组不能少", groupsBefore, db.loadAll().size());
+        assertEquals("款式不能少", stylesBefore, db.loadAll().get(0).styles.size());
+        assertEquals("尺码不能少", sizesBefore, db.loadAll().get(0).styles.get(0).sizes.size());
+        assertEquals("账目不能少", 7, db.countOf(bid, sz, today));
+        assertEquals("合计不能少", 7, db.batchTotal(bid));
+        assertEquals("历史明细不能少", 1, db.batchDetail(bid).size());
+        assertEquals("导出明细不能少", 1, db.allDetails().size());
+    }
+
+    @Test
+    public void 空的分组款式尺码仍然能删掉() {
+        long gid = db.addGroup("空组");
+        assertEquals(true, db.deleteGroup(gid));
+        assertEquals("删干净了名字也该释放", false, db.groupNameTaken("空组", -1));
+
+        Db.Group g = db.loadAll().get(0);
+        long sid = db.addStyle(g.id, "9999", "测试款", new String[]{"XXL"});
+        long szid = -1;
+        for (Db.Style s : db.loadAll().get(0).styles) {
+            if (s.id == sid) szid = s.sizes.get(0).id;
+        }
+        assertEquals(true, db.deleteSize(szid));
+        assertEquals(true, db.deleteStyle(sid));
+        for (Db.Style s : db.loadAll().get(0).styles) {
+            assertEquals("款式应该已经删掉", false, s.id == sid);
+        }
+    }
+
+    // ------------------------------------------------------------ 跨日累计溢出
+
+    /**
+     * 单日各自封顶在 int 不代表加起来不溢出：今天 2147483647、昨天 1，
+     * 跨日合计 2147483648 已经超过 int 了。SQLite 的 SUM 是 64 位，
+     * 用 Cursor.getInt 读等于自己把它截断成负数。
+     */
+    @Test
+    public void 跨日累计超过int上限时合计仍然正确() {
+        long sz = firstSizeId();
+        String today = Dates.today();
+        String yesterday = Dates.prevDay(today);
+        long bid = db.batchIdOf(today);
+
+        db.setCount(sz, today, Db.MAX_COUNT);
+        assertEquals(true, db.addCount(sz, yesterday, 1));
+        assertEquals("补录那天的账要落在同一期", bid, db.batchIdOf(yesterday));
+
+        long expected = (long) Db.MAX_COUNT + 1;
+
+        assertEquals("单日仍是 int 范围内的值", Db.MAX_COUNT, db.countOf(bid, sz, today));
+        assertEquals("昨天那笔也在", 1, db.countOf(bid, sz, yesterday));
+
+        assertEquals("整期合计必须用 long", expected, db.batchTotal(bid));
+        assertEquals("本期按尺码汇总也不能截断",
+                expected, db.sizeCountsInBatch(bid).get(sz).longValue());
+
+        Map<Long, long[]> stats = db.sizeStats(bid, today,
+                Dates.weekStart(today), Dates.weekEnd(today),
+                Dates.monthStart(today), Dates.monthEnd(today));
+        assertEquals("当日口径", Db.MAX_COUNT, stats.get(sz)[0]);
+        assertEquals("本期累计口径必须用 long", expected, stats.get(sz)[3]);
+        assertEquals("区间汇总口径也必须用 long",
+                db.sizeCounts(bid, yesterday, today).get(sz).longValue(), expected);
     }
 
     // ------------------------------------------------------------ 件数上限
