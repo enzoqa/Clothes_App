@@ -194,7 +194,7 @@ public class Db extends SQLiteOpenHelper {
             db.execSQL("DROP TABLE record_v1");
         }
         if (oldV < 3) {
-            // 老版本默认期名是「第N期」，改成「M月第K次」；用户自己起过名的不动。
+            // 老版本默认期名是「第N期」，改成「YYYY年M月第K次」；用户自己起过名的不动。
             renameAutoBatches(db);
         }
     }
@@ -207,7 +207,7 @@ public class Db extends SQLiteOpenHelper {
     // 所以让它明确失败：装回正确的新版本即可，不要去建议用户清数据。
 
     /**
-     * 把老版的「第N期」这类默认名改成「M月第K次」，同月内不重复。
+     * 把老版的「第N期」这类默认名改成「YYYY年M月第K次」，同月内不重复。
      * <p>
      * **必须两轮**：先把全表里已经占用的序号扫完，再动手改名。
      * 如果边扫边改，排在后面的用户期名（比如他自己建的「9月第1次」）还没被统计到，
@@ -228,7 +228,8 @@ public class Db extends SQLiteOpenHelper {
         }
         c.close();
 
-        // 第一轮：把每个月的已占用序号全部扫出来，只认「M月第K次」形式的名字
+        // 第一轮：把每个月的已占用序号全部扫出来，只认「…第K次」形式的名字
+        // （老库里可能还是不带年份的「9月第1次」，seqOf 照样能解出 K，一并算进占用）
         Map<String, Integer> used = new HashMap<>();
         List<Integer> needRename = new ArrayList<>();
         for (int i = 0; i < ids.size(); i++) {
@@ -271,14 +272,24 @@ public class Db extends SQLiteOpenHelper {
         return (day != null && day.length() >= 7) ? day.substring(0, 7) : (day == null ? "" : day);
     }
 
+    /**
+     * 「2026-09」+ 3 -> 「2026年9月第3次」。
+     * <p>
+     * **必须带年份**：只写「9月第3次」的话，2026 年 9 月用过之后，
+     * 2027 年 9 月算出来的默认名会和它一字不差，接着被重名校验拦下 ——
+     * 用户点「开启新计数」会看到一个「已经有一期叫这个名字了」的默认值，等于默认值不可用。
+     */
     private static String monthName(String ym, int seq) {
-        int month;
-        try {
-            month = Integer.parseInt(ym.substring(5, 7));
-        } catch (Exception e) {
-            month = 0;
+        int year = 0, month = 0;
+        if (ym != null && ym.length() >= 7) {
+            try {
+                year = Integer.parseInt(ym.substring(0, 4));
+                month = Integer.parseInt(ym.substring(5, 7));
+            } catch (NumberFormatException ignored) {
+                // 日期格式不对时按 0 走，不崩就行（正常数据不会走到这）
+            }
         }
-        return month + "月第" + seq + "次";
+        return year + "年" + month + "月第" + seq + "次";
     }
 
     /** 从「9月第3次」里解出 3；解不出返回 0。 */
@@ -423,9 +434,20 @@ public class Db extends SQLiteOpenHelper {
         return getWritableDatabase().insertOrThrow("batch", null, cv);
     }
 
-    /** 默认的新期名：M月第K次（K 取该月已用过的最大序号 + 1，保证不重复）。 */
+    /** 默认的新期名：YYYY年M月第K次（K 取该月已用过的最大序号 + 1，保证同月不重复）。 */
     public String nextBatchName() {
-        String ym = monthKey(Dates.today());
+        return nextBatchName(Dates.today());
+    }
+
+    /**
+     * 指定日期所在月份的默认期名。带参数的重载是为了能测跨年 ——
+     * 跨年只有「2026 年 9 月的名字撞上 2027 年 9 月」这种场景才发作，
+     * 靠改设备时间来测既不可靠也会污染别的用例。
+     * <p>
+     * 必须是 public：测试 APK 和主代码是不同的运行时包，包内可见会在运行期抛 IllegalAccessError。
+     */
+    public String nextBatchName(String day) {
+        String ym = monthKey(day);
         int max = 0;
         Cursor c = getReadableDatabase().rawQuery(
                 "SELECT name FROM batch WHERE start_day LIKE ?", new String[]{ym + "%"});

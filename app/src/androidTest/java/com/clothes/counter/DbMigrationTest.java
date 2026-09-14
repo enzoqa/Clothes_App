@@ -107,13 +107,13 @@ public class DbMigrationTest {
         SQLiteDatabase db = openV1();
         try {
             Db.migrate(db, 1, 3);
-            assertEquals("老名字要换成「M月第K次」形式", 0, count(db,
+            assertEquals("老名字要换成「YYYY年M月第K次」形式", 0, count(db,
                     "SELECT COUNT(*) FROM batch WHERE name LIKE '第%期'"));
             assertTrue("期名不能为空", scalar(db, "SELECT COUNT(*) FROM batch WHERE name=''") == 0);
             // 第 1 期就是第 1 次：老自动名里的数字属于已经废弃的编号，不该参与序号计算，
-            // 否则第一期的名字会凭空跳到「9月第2次」
-            assertEquals("「第1期」应改名为「9月第1次」", 1, count(db,
-                    "SELECT COUNT(*) FROM batch WHERE name='9月第1次'"));
+            // 否则第一期的名字会凭空跳到「…第2次」
+            assertEquals("「第1期」应改名为「2026年9月第1次」", 1, count(db,
+                    "SELECT COUNT(*) FROM batch WHERE name='2026年9月第1次'"));
         } finally {
             db.close();
         }
@@ -216,8 +216,8 @@ public class DbMigrationTest {
                     "SELECT COUNT(*) FROM batch WHERE name='9月第1次'"));
             assertEquals("「第1期」不能改成同一个名字", 0, count(db,
                     "SELECT COUNT(*) FROM batch WHERE name='第1期'"));
-            assertEquals("自动名要顺延到「9月第2次」", 1, count(db,
-                    "SELECT COUNT(*) FROM batch WHERE name='9月第2次'"));
+            assertEquals("自动名要顺延到「2026年9月第2次」", 1, count(db,
+                    "SELECT COUNT(*) FROM batch WHERE name='2026年9月第2次'"));
             assertTrue("两个期名必须唯一", count(db, "SELECT COUNT(*) FROM batch")
                     == scalar(db, "SELECT COUNT(DISTINCT name) FROM batch"));
             assertEquals("账目条数不变", rowsBefore, count(db, "SELECT COUNT(*) FROM record"));

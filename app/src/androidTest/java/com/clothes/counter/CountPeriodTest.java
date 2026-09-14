@@ -3,6 +3,7 @@ package com.clothes.counter;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
 
+import android.content.ContentValues;
 import android.content.Context;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -250,6 +251,53 @@ public class CountPeriodTest {
         for (Db.Style s : db.loadAll().get(0).styles) {
             assertEquals("款式应该已经删掉", false, s.id == sid);
         }
+    }
+
+    // ------------------------------------------------------------ 默认期名跨年
+
+    /** 直接塞一条指定建期日的期，用来构造历史数据（newBatch 只会用今天）。 */
+    private void insertBatch(String name, String startDay) {
+        ContentValues cv = new ContentValues();
+        cv.put("name", name);
+        cv.put("start_day", startDay);
+        cv.put("created", 0);
+        db.getWritableDatabase().insertOrThrow("batch", null, cv);
+    }
+
+    @Test
+    public void 默认期名跨年也不能撞上上一年的同名期() {
+        // 2026 年 9 月已经有一期（老格式，不带年份）
+        insertBatch("9月第1次", "2026-09-05");
+        assertEquals("（对照）老格式的名字确实已被占用，所以默认值不能长这样",
+                true, db.batchNameTaken("9月第1次"));
+
+        // 一年后的 9 月。默认名如果还只写「9月第…」，这里生成的就是一个已存在的名字，
+        // 用户点「开启新计数」会直接吃到「已经有一期叫这个名字了」—— 默认值等于不可用
+        String next = db.nextBatchName("2027-09-14");
+        assertEquals("2027年9月第1次", next);
+        assertEquals("默认名必须是没被占用的", false, db.batchNameTaken(next));
+
+        // 真开一期之后再来一次，要顺延
+        insertBatch(next, "2027-09-14");
+        assertEquals("2027年9月第2次", db.nextBatchName("2027-09-20"));
+    }
+
+    @Test
+    public void 默认期名在任何情况下都不是已占用的名字() {
+        insertBatch("9月第1次", "2026-09-05");        // 老格式
+        insertBatch("2026年9月第1次", "2026-09-08");   // 新格式
+        insertBatch("客户", "2026-09-20");            // 用户自定义名
+
+        for (String day : new String[]{"2026-09-14", "2027-09-14", "2028-09-01"}) {
+            String n = db.nextBatchName(day);
+            assertEquals("生成的默认名不能已经被占用：" + n, false, db.batchNameTaken(n));
+        }
+    }
+
+    @Test
+    public void 用户自定义期名不参与自动编号() {
+        insertBatch("客户", "2027-03-05");   // 解不出「第K次」的名字不该把 K 顶上去
+        assertEquals("2027年3月第1次", db.nextBatchName("2027-03-14"));
     }
 
     // ------------------------------------------------------------ 跨日累计溢出
