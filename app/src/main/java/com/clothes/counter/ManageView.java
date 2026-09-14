@@ -64,7 +64,11 @@ public class ManageView extends FrameLayout {
                 Ui.toast(c, "分组名不能为空");
                 return false;
             }
-            db.addGroup(s);
+            if (db.groupNameTaken(s, -1)) {
+                Ui.toast(c, "已经有叫「" + s + "」的分组了，换个名字");
+                return false;
+            }
+            if (!Ui.save(c, () -> db.addGroup(s))) return false;
             reload();
             return true;
         }));
@@ -106,7 +110,11 @@ public class ManageView extends FrameLayout {
                         Ui.toast(c, "分组名不能为空");
                         return false;
                     }
-                    db.renameGroup(g.id, s);
+                    if (db.groupNameTaken(s, g.id)) {
+                        Ui.toast(c, "已经有叫「" + s + "」的分组了，换个名字");
+                        return false;
+                    }
+                    if (!Ui.save(c, () -> db.renameGroup(g.id, s))) return false;
                     reload();
                     return true;
                 })));
@@ -117,7 +125,7 @@ public class ManageView extends FrameLayout {
             }
             Ui.confirm(c, "删除分组", "会同时删掉「" + g.name + "」下的所有款式和尺码，确定吗？",
                     "删除", () -> {
-                        db.deleteGroup(g.id);
+                        if (!Ui.save(c, () -> db.deleteGroup(g.id))) return;
                         reload();
                     });
         }));
@@ -146,7 +154,7 @@ public class ManageView extends FrameLayout {
                         Ui.toast(c, "「" + g.name + "」里已经有货号 " + code + " 了");
                         return false;
                     }
-                    db.addStyle(g.id, code, name, DEFAULT_SIZES);
+                    if (!Ui.save(c, () -> db.addStyle(g.id, code, name, DEFAULT_SIZES))) return false;
                     reload();
                     return true;
                 }));
@@ -175,7 +183,7 @@ public class ManageView extends FrameLayout {
                         Ui.toast(c, "同组里已经有货号 " + code + " 了");
                         return false;
                     }
-                    db.updateStyle(s.id, code, name);
+                    if (!Ui.save(c, () -> db.updateStyle(s.id, code, name))) return false;
                     reload();
                     return true;
                 })));
@@ -186,7 +194,7 @@ public class ManageView extends FrameLayout {
             }
             Ui.confirm(c, "删除款式", "会同时删掉「" + s.code + "」的所有尺码，确定吗？",
                     "删除", () -> {
-                        db.deleteStyle(s.id);
+                        if (!Ui.save(c, () -> db.deleteStyle(s.id))) return;
                         reload();
                     });
         }));
@@ -210,7 +218,7 @@ public class ManageView extends FrameLayout {
                                     Ui.toast(c, "这款已经有「" + s2 + "」了");
                                     return false;
                                 }
-                                db.renameSize(z.id, s2);
+                                if (!Ui.save(c, () -> db.renameSize(z.id, s2))) return false;
                                 reload();
                                 return true;
                             });
@@ -221,7 +229,7 @@ public class ManageView extends FrameLayout {
                             }
                             Ui.confirm(c, "删除尺码", "确定删掉尺码「" + z.name + "」？",
                                     "删除", () -> {
-                                        db.deleteSize(z.id);
+                                        if (!Ui.save(c, () -> db.deleteSize(z.id))) return;
                                         reload();
                                     });
                         }
@@ -241,7 +249,7 @@ public class ManageView extends FrameLayout {
                         Ui.toast(c, "这款已经有「" + name + "」了");
                         return false;
                     }
-                    db.addSize(s.id, name);
+                    if (!Ui.save(c, () -> db.addSize(s.id, name))) return false;
                     reload();
                     return true;
                 }));
@@ -295,7 +303,8 @@ public class ManageView extends FrameLayout {
                             Ui.toast(c, "已经有一期叫「" + name + "」了，换个名字");
                             return false;
                         }
-                        db.newBatch(name);
+                        // 写失败就只提示失败，绝不报「已开启」—— 之前 insert 返回 -1 也会照样报成功
+                        if (!Ui.save(c, () -> db.newBatch(name))) return false;
                         Ui.toast(c, "已开启「" + name + "」，计数从 0 开始");
                         reload();
                         return true;

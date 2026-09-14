@@ -203,4 +203,59 @@ public class CountPeriodTest {
         assertEquals(true, db.styleHasRecords(s.id));
         assertEquals(true, db.sizeHasRecords(sz));
     }
+
+    // ------------------------------------------------------------ 件数上限
+
+    @Test
+    public void 到上限再加会被拒绝_而且不能把账删掉() {
+        long sz = firstSizeId();
+        String today = Dates.today();
+        long bid = db.batchIdOf(today);
+
+        db.setCount(sz, today, Db.MAX_COUNT);
+        assertEquals(Db.MAX_COUNT, db.countOf(bid, sz, today));
+
+        // 就是这一步：int 相加溢出成负数，负数会被 writeCount 当成「清零」把整条记录删掉
+        assertEquals("到上限必须拒绝", false, db.addCount(sz, today, 1));
+
+        assertEquals("被拒绝之后账必须原样还在", Db.MAX_COUNT, db.countOf(bid, sz, today));
+        assertEquals("整期合计也不能掉", Db.MAX_COUNT, db.batchTotal(bid));
+    }
+
+    @Test
+    public void 长按连发到上限后继续连发_账目依旧不丢() {
+        long sz = firstSizeId();
+        String today = Dates.today();
+        long bid = db.batchIdOf(today);
+
+        db.setCount(sz, today, Db.MAX_COUNT - 2);
+        // 模拟按住不放：连发 10 次，只有前 2 次能落库
+        int accepted = 0;
+        for (int i = 0; i < 10; i++) {
+            if (db.addCount(sz, today, 1)) accepted++;
+        }
+
+        assertEquals(2, accepted);
+        assertEquals(Db.MAX_COUNT, db.countOf(bid, sz, today));
+    }
+
+    @Test
+    public void 从上限往下减是正常的() {
+        long sz = firstSizeId();
+        String today = Dates.today();
+        long bid = db.batchIdOf(today);
+
+        db.setCount(sz, today, Db.MAX_COUNT);
+        assertEquals(true, db.addCount(sz, today, -1));
+        assertEquals(Db.MAX_COUNT - 1, db.countOf(bid, sz, today));
+
+        // 减到 0 之后继续减，停在 0，不影响其他日期
+        String other = Dates.prevDay(today);
+        db.addCount(sz, other, 5);
+        db.setCount(sz, today, 1);
+        db.addCount(sz, today, -1);
+        db.addCount(sz, today, -1);
+        assertEquals(0, db.countOf(bid, sz, today));
+        assertEquals("别的日期的账不能被带走", 5, db.countOf(bid, sz, other));
+    }
 }

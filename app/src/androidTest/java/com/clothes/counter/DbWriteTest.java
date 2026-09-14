@@ -1,0 +1,118 @@
+package com.clothes.counter;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+
+import android.content.Context;
+import android.database.sqlite.SQLiteException;
+
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+import java.io.File;
+
+/**
+ * 写入与重名校验测试。
+ * <p>
+ * 两件事必须钉死：
+ * <ol>
+ *   <li>分组名不能重复 —— 货号、尺码、期名都挡了重名，分组是唯一漏的，
+ *       而计数、统计、历史、CSV 里都只显示分组名，重名就分不清了；</li>
+ *   <li>写库失败必须抛出来。以前 insert() 失败只返回 -1 没人看，界面照样报「已开启」，
+ *       用户以为存上了、其实什么都没写。</li>
+ * </ol>
+ * 测试用独立的库文件（write_test.db），跑完删掉，不碰设备上真实账目。
+ */
+@RunWith(AndroidJUnit4.class)
+public class DbWriteTest {
+
+    private static final String TEST_DB = "write_test.db";
+
+    private Context ctx;
+    private Db db;
+
+    @Before
+    public void setUp() {
+        ctx = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File f = ctx.getDatabasePath(TEST_DB);
+        if (f.exists()) f.delete();
+        // 首次访问会走 onCreate：建表 + 一份示例结构（1组 / 8123 / -1 -2 -3）
+        db = new Db(ctx, TEST_DB);
+    }
+
+    @After
+    public void tearDown() {
+        if (db != null) db.close();
+        File f = ctx.getDatabasePath(TEST_DB);
+        if (f.exists()) f.delete();
+    }
+
+    // ------------------------------------------------------------ 分组重名
+
+    @Test
+    public void 分组重名能被识别出来() {
+        Db.Group seed = db.loadAll().get(0);          // 建库自带的示例分组
+        long other = db.addGroup("B组");
+        assertTrue(other > 0);
+
+        assertTrue("已经存在的名字", db.groupNameTaken(seed.name, -1));
+        assertTrue("刚新建的名字", db.groupNameTaken("B组", -1));
+        assertEquals("没被占用的名字", false, db.groupNameTaken("C组", -1));
+
+        assertEquals("重命名时不该把自己算成重名", false, db.groupNameTaken("B组", other));
+        assertTrue("重命名撞到别人已用的名字要挡住", db.groupNameTaken(seed.name, other));
+    }
+
+    // ------------------------------------------------------------ 写失败必须抛
+
+    @Test
+    public void 违反非空约束时必须抛异常而不是静默返回() {
+        try {
+            db.addGroup(null);   // name 列是 NOT NULL
+            fail("分组名为 null 应当抛 SQLiteException，而不是悄悄返回 -1");
+        } catch (SQLiteException expected) {
+            // 正确：失败必须能被上层看见
+        }
+    }
+
+    @Test
+    public void 约束失败之后数据库仍然可用() {
+        try {
+            db.addGroup(null);
+        } catch (SQLiteException ignored) {
+            // 上一条用例已经单独验过，这里只关心有没有把库弄坏
+        }
+        long gid = db.addGroup("正常组");
+        assertTrue("失败之后还能正常写入", gid > 0);
+        assertTrue(db.groupNameTaken("正常组", -1));
+        db.close();
+        db = new Db(ctx, TEST_DB);          // 重新打开，数据还在
+        assertTrue("重开之后数据也在", db.groupNameTaken("正常组", -1));
+    }
+
+    // ------------------------------------------------------------ 事务回滚
+
+    @Test
+    public void 建款式中途失败时不会留下半截数据() {
+        Db.Group g = db.loadAll().get(0);
+        int sizesBefore = db.loadAll().get(0).styles.get(0).sizes.size();
+
+        try {
+            // name 参数只影响款式，尺码那一批 defaults 是好的 —— 这里用 null 货号触发约束失败
+            db.addStyle(g.id, null, "坏款式", new String[]{"-8"});
+            fail("货号为 null 应当抛 SQLiteException");
+        } catch (SQLiteException expected) {
+            // 正确
+        }
+
+        Db.Group after = db.loadAll().get(0);
+        assertEquals("失败之后不能多出款式", 1, after.styles.size());
+        assertEquals("也不能多出尺码", sizesBefore, after.styles.get(0).sizes.size());
+    }
+}

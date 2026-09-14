@@ -3,6 +3,7 @@ package com.clothes.counter;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.database.sqlite.SQLiteException;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -429,6 +430,22 @@ public final class Ui {
                 .setItems(items, (d, which) -> cb.onPick(which))
                 .setNegativeButton("取消", null)
                 .show();
+    }
+
+    /**
+     * 跑一段会写库的操作。库报错时统一提示「保存失败」，既不往上抛、也不能让调用方接着报成功。
+     * 写库用的都是 insertOrThrow / replaceOrThrow，失败一定会抛，所以这里兜得住。
+     *
+     * @return true 表示真的写进去了；false 表示失败，调用方不要显示成功提示
+     */
+    public static boolean save(Context c, Runnable op) {
+        try {
+            op.run();
+            return true;
+        } catch (SQLiteException e) {
+            toast(c, "保存失败，请重试");
+            return false;
+        }
     }
 
     public static void toast(Context c, String s) {

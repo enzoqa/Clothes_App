@@ -2,6 +2,7 @@ package com.clothes.counter;
 
 import android.app.DatePickerDialog;
 import android.content.Context;
+import android.database.sqlite.SQLiteException;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
@@ -467,16 +468,8 @@ public class CountView extends FrameLayout {
         plus.setContentDescription("尺码 " + z.name + "，增加一件");
 
         // 单击走一步，按住连发；点数字仍是直接改件数
-        Ui.holdRepeat(minus, 400, 130, () -> {
-            db.addCount(z.id, day, -1);
-            minus.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-            refreshNumbers();
-        });
-        Ui.holdRepeat(plus, 400, 130, () -> {
-            db.addCount(z.id, day, 1);
-            plus.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-            refreshNumbers();
-        });
+        Ui.holdRepeat(minus, 400, 130, () -> bump(z, -1, minus));
+        Ui.holdRepeat(plus, 400, 130, () -> bump(z, 1, plus));
         // 点数字可直接改成任意件数；留空视为 0
         value.setOnClickListener(v -> {
             final String d = day;
@@ -492,7 +485,8 @@ public class CountView extends FrameLayout {
                                 return false;
                             }
                         }
-                        db.setCount(z.id, d, n);
+                        final int cnt = n;
+                        if (!Ui.save(c, () -> db.setCount(z.id, d, cnt))) return false;
                         refreshNumbers();
                         return true;
                     });
@@ -507,6 +501,24 @@ public class CountView extends FrameLayout {
 
         sizeCount.put(z.id, value);
         return row;
+    }
+
+    /**
+     * 加减一件。加了没成的事都必须在这里说清楚，不能让界面数字「悄悄没动」：
+     * 到上限了提示上限，写库失败提示保存失败，两种情况都不刷新（数字本来就没变）。
+     */
+    private void bump(Db.Size z, int delta, View btn) {
+        try {
+            if (!db.addCount(z.id, day, delta)) {
+                Ui.toast(getContext(), "「" + z.name + "」件数已达上限，不能再加了");
+                return;
+            }
+        } catch (SQLiteException e) {
+            Ui.toast(getContext(), "保存失败，请重试");
+            return;
+        }
+        btn.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+        refreshNumbers();
     }
 
     // ------------------------------------------------------------ 刷新
