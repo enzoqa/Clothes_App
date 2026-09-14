@@ -382,8 +382,10 @@ public class ManageView extends FrameLayout {
      * 1. 以 = + - @ 开头的内容会被 Excel / Sheets 当成公式执行（用户给分组起名「=1+1」就能触发），
      *    先补一个单引号，让它落成纯文本；
      * 2. 再做常规转义：含逗号 / 引号 / 换行时整体加引号，内部引号翻倍。
+     * <p>
+     * 包内可见是为了能被 CsvEscapeTest 直接调 —— 这是导出唯一会被 Excel 执行的地方，值得钉死。
      */
-    private static String csv(String s) {
+    static String csv(String s) {
         if (s == null) return "";
         if (!s.isEmpty()) {
             char head = s.charAt(0);

@@ -88,7 +88,7 @@
 
 | # | 步骤 | 预期 |
 | --- | --- | --- |
-| 7.1 | 计数页横屏 → 再转回竖屏 | 不闪退、不白屏；**页签、日期、当前分组都还在**，数字正确 |
+| 7.1 | 计数页横屏 → 再转回竖屏 | 不闪退、不白屏；**页签、正在补录的日期、当前选中的分组都还在**，数字正确 |
 | 7.2 | 横屏下滚动计数页 | 加减按钮和数字不挤出屏幕，不被页签挡住 |
 | 7.3 | 分屏（或小窗）打开 | 布局正常，不重叠 |
 | 7.4 | 系统字体调到 1.5 倍 | 文字不被裁、不重叠；按钮仍能点中 |
@@ -115,7 +115,7 @@
 ## 附：自动化测试怎么跑
 
 ```bash
-# 日期计算（纯 JVM，秒级，18 条）
+# 日期计算 18 条 + CSV 转义 8 条（纯 JVM，秒级）
 ./gradlew testDebugUnitTest
 
 # 数据库迁移 + 跨期计数（需连真机/模拟器，11 条）
@@ -127,6 +127,23 @@
 # 完整构建
 ./gradlew assembleDebug
 ```
+
+### 想证明「一次刷新只查 1 次库」可以这样做
+
+SQLite 的语句日志是现成的，不用装 profiler：
+
+```bash
+adb shell setprop log.tag.SQLiteStatements V   # 必须重启 App 才生效
+adb shell am force-stop com.clothes.counter
+# 打开 App，然后清空日志、只点一次「＋」
+adb shell logcat -c && adb shell input tap <加号坐标>
+adb shell logcat -d | grep SQLiteTime
+```
+
+一次「＋」应该看到 7 条：`BEGIN` → 查期 → 读当前值 → `INSERT OR REPLACE` → `COMMIT`，
+然后刷新时是「查期 + **一条** `SUM(CASE WHEN …)` 聚合」。
+那条聚合就是原来「当日 / 本周 / 本月 / 本期总数」四条查询合并后的结果，**确认它只出现 1 次**。
+（测完记得 `adb shell setprop log.tag.SQLiteStatements '""'` 关掉。）
 
 连了多台设备时用 `ANDROID_SERIAL=<序列号>` 指定，例如：
 

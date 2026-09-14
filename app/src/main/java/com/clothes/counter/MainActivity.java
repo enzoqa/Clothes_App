@@ -34,7 +34,6 @@ public class MainActivity extends Activity {
 
     private FrameLayout rootBox;
     private LinearLayout nav;
-    private FrameLayout.LayoutParams navLp;
 
     private CountView countView;
     private StatsView statsView;
@@ -80,10 +79,17 @@ public class MainActivity extends Activity {
         }
 
         nav = buildNav();
-        navLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, NAV_HEIGHT_DP));
+        // 高度交给内容撑（下限 60dp，见 applySystemBarSpace）：
+        // 系统字体放大到 1.5 倍时标签会变高，写死 60dp 会把「计数/统计/历史/管理」裁掉下半截。
+        FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         navLp.gravity = Gravity.BOTTOM;
         rootBox.addView(nav, navLp);
+
+        // 页面底部留白跟着页签栏的实测高度走，字体放大后页签栏长高，内容也不会被压在下面。
+        nav.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            for (View p : pages) p.setPadding(0, 0, 0, b - t);
+        });
 
         // Android 15 起系统强制全屏（edge-to-edge），状态栏和手势条会直接压在画面上：
         // 顶部日期会被状态栏盖住、底部页签会被手势条盖住。必须自己按系统栏高度让位。
@@ -110,16 +116,14 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * 状态栏区域让给 rootBox 的浅色背景，页签栏自己长高、把系统手势条压在白色底上，
-     * 页面内容再留出页签的高度，滚到底不会被挡住。
+     * 状态栏区域让给 rootBox 的浅色背景，页签栏自己把系统手势条压在白色底上，
+     * 页面内容再留出页签的实测高度（见上面的布局监听），滚到底不会被挡住。
      */
     private void applySystemBarSpace(int top, int bottom) {
         rootBox.setPadding(0, top, 0, 0);
-        navLp.height = Ui.dp(this, NAV_HEIGHT_DP) + bottom;
         nav.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 4) + bottom);
-        for (View p : pages) {
-            p.setPadding(0, 0, 0, Ui.dp(this, NAV_HEIGHT_DP) + bottom);
-        }
+        // 观感下限：正常字号下仍是原来的 60dp；字体放大后允许它更高
+        nav.setMinimumHeight(Ui.dp(this, NAV_HEIGHT_DP) + bottom);
     }
 
     /** 顶部是浅色底，状态栏图标必须用深色，否则白字看不见。 */
