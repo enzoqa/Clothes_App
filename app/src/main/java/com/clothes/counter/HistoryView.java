@@ -145,6 +145,9 @@ public class HistoryView extends FrameLayout {
             return card;
         }
 
+        card.addView(Ui.tv(c, "点任意一笔可以直接改这一期的件数（只影响这一期）", 11.5f, 0xFFB4B9CC),
+                Ui.lpTop(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 10, c));
+
         // 按天分组（detail 已按日期倒序）
         LinkedHashMap<String, List<Db.DetailRow>> byDay = new LinkedHashMap<>();
         for (Db.DetailRow r : rows) {
@@ -169,18 +172,48 @@ public class HistoryView extends FrameLayout {
             card.addView(dayRow, Ui.lpTop(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 14, c));
 
-            for (Db.DetailRow r : dr) {
+            for (final Db.DetailRow r : dr) {
                 LinearLayout line = Ui.row(c);
                 TextView who = Ui.tv(c, r.group + " · " + r.code + " · " + r.size, 12.5f, Ui.TEXT2);
                 line.addView(who, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                 line.addView(Ui.tvMedium(c, r.cnt + " 件", 12.5f, Ui.TEXT));
+                // 点一笔就能改这一期当天的数。同一天横跨两期时计数页只会写到最新那期，
+                // 旧期当天记错的账只能从这里纠 —— 所以这里的写入必须带期号。
+                line.setBackground(Ui.ripple(Ui.round(8, 0x00000000, c)));
+                line.setPadding(Ui.dp(c, 6), Ui.dp(c, 5), Ui.dp(c, 6), Ui.dp(c, 5));
+                line.setOnClickListener(v -> editDetail(c, b.id, r));
                 LinearLayout.LayoutParams llp = Ui.lpTop(ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT, 8, c);
-                llp.leftMargin = Ui.dp(c, 10);
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 4, c);
+                llp.leftMargin = Ui.dp(c, 6);
                 card.addView(line, llp);
             }
         }
         return card;
+    }
+
+    /**
+     * 改「这一期」里某天某尺码的件数。
+     * 一定要带期号：同一天可能横跨两期，不带期号写回去只会改到最新那一期，
+     * 用户点了旧期的明细、改的却是新期的账，那就更糟了。
+     * 改成 0 等于把这笔从这一期清掉，别的期不受影响。
+     */
+    private void editDetail(final Context c, final long batchId, final Db.DetailRow r) {
+        Ui.inputNumber(c, "修改 " + r.size + " · " + Dates.pretty(r.day) + " 的件数",
+                "输入件数", String.valueOf(r.cnt), s -> {
+                    int n = 0;
+                    if (!s.isEmpty()) {
+                        try {
+                            n = Integer.parseInt(s);
+                        } catch (NumberFormatException e) {
+                            Ui.toast(c, "请输入数字");
+                            return false;
+                        }
+                    }
+                    final int cnt = n;
+                    if (!Ui.save(c, () -> db.setCount(batchId, r.szid, r.day, cnt))) return false;
+                    reload();
+                    return true;
+                });
     }
 
     private View hintCard(String title, String sub) {

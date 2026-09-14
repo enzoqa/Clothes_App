@@ -185,6 +185,70 @@ public class CountPeriodTest {
         assertEquals(2, newStats.get(sz)[3]);
     }
 
+    // ------------------------------------------------------------ 同一天两期的纠错
+
+    @Test
+    public void 显式带期号的写入只动指定那一期() {
+        long sz = firstSizeId();
+        String today = Dates.today();
+
+        db.addCount(sz, today, 5);                // 落到老期
+        long a = db.batchIdOf(today);
+        long b = db.newBatch("第二期");
+        db.addCount(sz, today, 2);                // 落到新期
+
+        // 往老期写，新期一动不能动
+        assertEquals(true, db.addCount(a, sz, today, 3));
+        assertEquals(8, db.countOf(a, sz, today));
+        assertEquals("新期不能被带着走", 2, db.countOf(b, sz, today));
+
+        // 便捷重载仍然按「建期日 ≤ 这一天」里最新的一期归期
+        db.addCount(sz, today, 1);
+        assertEquals(3, db.countOf(b, sz, today));
+        assertEquals(8, db.countOf(a, sz, today));
+    }
+
+    /** 就是用户报的那个场景：今天记了几笔 → 开了新计数 → 想改回之前那笔。 */
+    @Test
+    public void 改旧期当天的记录不会动到新期() {
+        long sz = firstSizeId();
+        String today = Dates.today();
+
+        db.addCount(sz, today, 5);                // 记错的那一笔，落在老期
+        long a = db.batchIdOf(today);
+        long b = db.newBatch("第二期");
+        db.addCount(sz, today, 2);
+
+        db.setCount(a, sz, today, 3);             // 纠错：5 → 3
+        assertEquals(3, db.countOf(a, sz, today));
+        assertEquals("新期不能被改到", 2, db.countOf(b, sz, today));
+        assertEquals(3, db.batchTotal(a));
+        assertEquals(2, db.batchTotal(b));
+
+        db.setCount(a, sz, today, 0);             // 清零：只清老期那一行
+        assertEquals(0, db.countOf(a, sz, today));
+        assertEquals("新期那一行必须还在", 2, db.countOf(b, sz, today));
+    }
+
+    @Test
+    public void 历史明细带得出可写回的尺码id() {
+        long sz = firstSizeId();
+        String today = Dates.today();
+        db.addCount(sz, today, 4);
+        long bid = db.batchIdOf(today);
+
+        List<Db.DetailRow> rows = db.batchDetail(bid);
+        assertEquals(1, rows.size());
+        assertEquals("明细不带 szid 界面就没法改", sz, rows.get(0).szid);
+        assertEquals(today, rows.get(0).day);
+        assertEquals(4, rows.get(0).cnt);
+
+        // 拿明细里的信息直接写回，模拟历史页点了那一下
+        Db.DetailRow r = rows.get(0);
+        db.setCount(bid, r.szid, r.day, 1);
+        assertEquals(1, db.countOf(bid, sz, today));
+    }
+
     // ------------------------------------------------------------ 删除保护
 
     @Test

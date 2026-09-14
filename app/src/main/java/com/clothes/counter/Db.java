@@ -130,6 +130,8 @@ public class Db extends SQLiteOpenHelper {
         public String code;
         public String size;
         public int cnt;
+        /** 这一笔落在哪个尺码上。历史页要能直接改这一期的件数，光有尺码名写不回去。 */
+        public long szid;
         /** 导出用：所属期的名字 / 款式名。历史页的明细用不到，为 null。 */
         public String batchName;
         public String styleName;
@@ -464,11 +466,11 @@ public class Db extends SQLiteOpenHelper {
         return exists("SELECT COUNT(*) FROM batch WHERE name=?", name);
     }
 
-    /** 一期里所有计过数的明细，按日期倒序。 */
+    /** 一期里所有计过数的明细，按日期倒序。带 szid，界面可以直接改这一期的件数。 */
     public List<DetailRow> batchDetail(long batchId) {
         List<DetailRow> out = new ArrayList<>();
         Cursor c = getReadableDatabase().rawQuery(
-                "SELECT r.day, g.name, st.code, sz.name, r.cnt FROM record r"
+                "SELECT r.day, g.name, st.code, sz.name, r.cnt, sz.id FROM record r"
                         + " JOIN size sz ON sz.id=r.szid"
                         + " JOIN style st ON st.id=sz.stid"
                         + " JOIN grp g ON g.id=st.gid"
@@ -482,6 +484,7 @@ public class Db extends SQLiteOpenHelper {
             d.code = c.getString(2);
             d.size = c.getString(3);
             d.cnt = c.getInt(4);
+            d.szid = c.getLong(5);
             out.add(d);
         }
         c.close();
@@ -497,7 +500,8 @@ public class Db extends SQLiteOpenHelper {
     public List<DetailRow> allDetails() {
         List<DetailRow> out = new ArrayList<>();
         Cursor c = getReadableDatabase().rawQuery(
-                "SELECT b.name, r.day, g.name, st.code, st.name, sz.name, r.cnt FROM record r"
+                "SELECT b.name, r.day, g.name, st.code, st.name, sz.name, r.cnt, sz.id"
+                        + " FROM record r"
                         + " JOIN size sz ON sz.id=r.szid"
                         + " JOIN style st ON st.id=sz.stid"
                         + " JOIN grp g ON g.id=st.gid"
@@ -514,6 +518,7 @@ public class Db extends SQLiteOpenHelper {
             d.styleName = c.getString(4);
             d.size = c.getString(5);
             d.cnt = c.getInt(6);
+            d.szid = c.getLong(7);
             out.add(d);
         }
         c.close();
@@ -634,21 +639,23 @@ public class Db extends SQLiteOpenHelper {
     // ------------------------------------------------------------ 计数
 
     /**
-     * 增减某尺码某天的件数，结果不会小于 0；自动落到那天所属的期。
+     * 往**指定的一期**里增减某尺码某天的件数，结果不会小于 0。
+     * <p>
+     * 写入一律走这个带期号的重载：同一天可能横跨两期（当天先记了几笔、又开了新计数），
+     * 「该写哪一期」是调用方才知道的事，不能让数据层自己猜 —— 猜错就是把账记到别的期上。
      *
      * @return true 表示已落库；false 表示加上去会超过 {@link #MAX_COUNT}，已经拒绝写入
      */
-    public boolean addCount(long sizeId, String day, int delta) {
+    public boolean addCount(long batchId, long sizeId, String day, int delta) {
         SQLiteDatabase d = getWritableDatabase();
         d.beginTransaction();
         try {
-            long bid = batchIdOf(day);
             // 读和写必须锁在同一期上。
             // 先按 long 相加：直接写 countOf()+delta 会在到顶那一下溢出成负数，
             // 负数会被 writeCount 当成「清零」把整条记录删掉。
-            long next = (long) countOf(bid, sizeId, day) + delta;
+            long next = (long) countOf(batchId, sizeId, day) + delta;
             if (next > MAX_COUNT) return false;
-            writeCount(d, bid, sizeId, day, (int) next);
+            writeCount(d, batchId, sizeId, day, (int) next);
             d.setTransactionSuccessful();
             return true;
         } finally {
@@ -656,17 +663,33 @@ public class Db extends SQLiteOpenHelper {
         }
     }
 
-    /** 把某尺码某天件数直接设为 n。 */
-    public void setCount(long sizeId, String day, int n) {
+    /**
+     * 便捷版：按日期自动归期，落到「建期日 ≤ 这一天」里最新的一期。
+     * 只适合调用方确实拿不到期号的场合；界面里能用 {@link #batchIdOf(String)} 定期号的，
+     * 请直接调带期号的那个重载。
+     */
+    public boolean addCount(long sizeId, String day, int delta) {
+        return addCount(batchIdOf(day), sizeId, day, delta);
+    }
+
+    /**
+     * 把**指定一期**里某尺码某天的件数直接设为 n。
+     * 历史页「改这一期当天的记录」就是靠它 —— 不带期号的话只会改到最新那一期。
+     */
+    public void setCount(long batchId, long sizeId, String day, int n) {
         SQLiteDatabase d = getWritableDatabase();
         d.beginTransaction();
         try {
-            long bid = batchIdOf(day);
-            writeCount(d, bid, sizeId, day, n);
+            writeCount(d, batchId, sizeId, day, n);
             d.setTransactionSuccessful();
         } finally {
             d.endTransaction();
         }
+    }
+
+    /** 便捷版：按日期自动归期，落到「建期日 ≤ 这一天」里最新的一期。 */
+    public void setCount(long sizeId, String day, int n) {
+        setCount(batchIdOf(day), sizeId, day, n);
     }
 
     /**

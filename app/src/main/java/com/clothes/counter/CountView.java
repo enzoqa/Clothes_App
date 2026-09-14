@@ -33,6 +33,12 @@ public class CountView extends FrameLayout {
     private long gid = -1;
     /** 当前正在记/看的日期。默认今天，往前翻就是补录。 */
     private String day = Dates.today();
+    /**
+     * 这一屏正在往哪一期写。刷新时按「建期日 ≤ 当前日期」里最新的一期定好，
+     * 加减和改件数都显式带上它 —— 不让「该写哪一期」在数据层里被重新猜一遍。
+     * -1 表示还没定过（此时兜底现算一次）。
+     */
+    private long pageBatchId = -1;
 
     private LinearLayout headCard;
     private TextView modeLabel;
@@ -486,7 +492,8 @@ public class CountView extends FrameLayout {
                             }
                         }
                         final int cnt = n;
-                        if (!Ui.save(c, () -> db.setCount(z.id, d, cnt))) return false;
+                        // 写回刚读出来的那一期：弹窗里显示的就是这一期的数，不能写去别期
+                        if (!Ui.save(c, () -> db.setCount(bid, z.id, d, cnt))) return false;
                         refreshNumbers();
                         return true;
                     });
@@ -503,13 +510,18 @@ public class CountView extends FrameLayout {
         return row;
     }
 
+    /** 这一屏该写到哪一期：刷新时定好的那个；万一还没定过就现算一次兜底。 */
+    private long pageBatch() {
+        return pageBatchId >= 0 ? pageBatchId : db.batchIdOf(day);
+    }
+
     /**
      * 加减一件。加了没成的事都必须在这里说清楚，不能让界面数字「悄悄没动」：
      * 到上限了提示上限，写库失败提示保存失败，两种情况都不刷新（数字本来就没变）。
      */
     private void bump(Db.Size z, int delta, View btn) {
         try {
-            if (!db.addCount(z.id, day, delta)) {
+            if (!db.addCount(pageBatch(), z.id, day, delta)) {
                 Ui.toast(getContext(), "「" + z.name + "」件数已达上限，不能再加了");
                 return;
             }
@@ -528,6 +540,7 @@ public class CountView extends FrameLayout {
         Db.Batch b = db.batchOf(day);
         if (b == null) return;
         long bid = b.id;
+        pageBatchId = bid;    // 这一屏之后所有写入都落到它上面
 
         // 当日 / 本周 / 本月 / 本期累计四种口径，一次聚合查询拿全（都是 long，跨天累加会超过 int）
         Map<Long, long[]> stats = db.sizeStats(bid, day,
