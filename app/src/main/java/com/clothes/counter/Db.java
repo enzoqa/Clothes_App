@@ -23,6 +23,7 @@ import java.util.Map;
 public class Db extends SQLiteOpenHelper {
 
     private static final int VERSION = 3;
+    private static final String DB_NAME = "clothes.db";
     private static Db S;
 
     public static synchronized Db get(Context c) {
@@ -31,7 +32,15 @@ public class Db extends SQLiteOpenHelper {
     }
 
     private Db(Context c) {
-        super(c, "clothes.db", null, VERSION);
+        super(c, DB_NAME, null, VERSION);
+    }
+
+    /**
+     * 用另一个库文件开一个连接。给升级 / 跨期这类会造数据的测试用，
+     * 让它们不会碰到设备上真实的账目库。
+     */
+    public Db(Context c, String dbName) {
+        super(c, dbName, null, VERSION);
     }
 
     // ------------------------------------------------------------ 模型
@@ -127,7 +136,7 @@ public class Db extends SQLiteOpenHelper {
         seed(db);
     }
 
-    private void createBatch(SQLiteDatabase db) {
+    private static void createBatch(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE batch(id INTEGER PRIMARY KEY AUTOINCREMENT,"
                 + " name TEXT NOT NULL, start_day TEXT NOT NULL,"
                 + " created INTEGER NOT NULL DEFAULT 0)");
@@ -142,7 +151,7 @@ public class Db extends SQLiteOpenHelper {
                 + " name TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0)");
     }
 
-    private void createRecord(SQLiteDatabase db) {
+    private static void createRecord(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE record(batch_id INTEGER NOT NULL, szid INTEGER NOT NULL,"
                 + " day TEXT NOT NULL, cnt INTEGER NOT NULL DEFAULT 0,"
                 + " PRIMARY KEY(batch_id, szid, day))");
@@ -150,6 +159,14 @@ public class Db extends SQLiteOpenHelper {
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldV, int newV) {
+        migrate(db, oldV, newV);
+    }
+
+    /**
+     * 升级逻辑本体。单独抽成可调用的方法，是为了让升级测试能拿临时库造出 v1 / v2 的老结构，
+     * 跑一遍这里真正执行的 SQL，核对账目条数与合计一条不变 —— 手动测根本测不到这条路径。
+     */
+    public static void migrate(SQLiteDatabase db, int oldV, int newV) {
         if (oldV < 2) {
             // v1 没有「期」的概念：把已有的全部账目归到第 1 期，一条都不丢。
             createBatch(db);
@@ -184,7 +201,7 @@ public class Db extends SQLiteOpenHelper {
     }
 
     /** 把老版的「第N期」这类默认名改成「M月第K次」，同月内不重复。 */
-    private void renameAutoBatches(SQLiteDatabase db) {
+    private static void renameAutoBatches(SQLiteDatabase db) {
         List<Long> ids = new ArrayList<>();
         List<String> days = new ArrayList<>();
         List<String> names = new ArrayList<>();
@@ -297,6 +314,8 @@ public class Db extends SQLiteOpenHelper {
      * 某一天该落到哪一期：取「建期日 ≤ 这一天」里最新的一期。
      * 注意这指的是**写入时**的归属 —— 若某天先记了账、当天又开了新计数，
      * 那这一天会同时存在两期里（各自的数据互不干扰），这是正常的。
+     * <p>
+     * 只填 id / name / startDay：要给用户看区间和合计，用 {@link #currentBatch()} 或 {@link #batches()}。
      */
     public Batch batchOf(String day) {
         Cursor c = getReadableDatabase().rawQuery(
@@ -518,6 +537,33 @@ public class Db extends SQLiteOpenHelper {
     }
 
     /**
+     * 计数页刷新要的四种口径，一次扫表全拿回来：sizeId -> [当日, 本周, 本月, 本期累计]。
+     * <p>
+     * 以前是 4 条独立 SELECT（当日 / 本周 / 本月 / 本期总数），每按一次加减都要跑一遍；
+     * 这里用 SUM(CASE WHEN ...) 把四种口径压进一次扫描，刷新由约 4 次查询降到 1 次。
+     * 本期累计是按尺码汇总后相加，等同于整期的 SUM(cnt)，不会漏掉结构里已经删掉的老尺码的账。
+     */
+    public Map<Long, int[]> sizeStats(long batchId, String day,
+                                      String weekFrom, String weekTo,
+                                      String monthFrom, String monthTo) {
+        Map<Long, int[]> m = new HashMap<>();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT szid,"
+                        + " SUM(CASE WHEN day=? THEN cnt ELSE 0 END),"
+                        + " SUM(CASE WHEN day>=? AND day<=? THEN cnt ELSE 0 END),"
+                        + " SUM(CASE WHEN day>=? AND day<=? THEN cnt ELSE 0 END),"
+                        + " IFNULL(SUM(cnt),0)"
+                        + " FROM record WHERE batch_id=? GROUP BY szid",
+                new String[]{day, weekFrom, weekTo, monthFrom, monthTo,
+                        String.valueOf(batchId)});
+        while (c.moveToNext()) {
+            m.put(c.getLong(0), new int[]{c.getInt(1), c.getInt(2), c.getInt(3), c.getInt(4)});
+        }
+        c.close();
+        return m;
+    }
+
+    /**
      * 某一期里、某尺码某天的件数。
      * 必须带期号：同一天可能横跨两期（当天先记了一些、然后又开了新计数），
      * 不带期号去 SUM 会把两期的数加在一起，再写回其中一期，账就翻倍了。
@@ -676,6 +722,31 @@ public class Db extends SQLiteOpenHelper {
         } finally {
             d.endTransaction();
         }
+    }
+
+    // ------------------------------------------------------------ 删除保护
+
+    /**
+     * 分组下是否已经记过账（含任意款式、任意尺码、任意一期）。
+     * 记过账的分组一旦物理删除，历史里那一笔就跟着没了，所以宁可挡住不让删、只允许改名。
+     */
+    public boolean groupHasRecords(long gid) {
+        return exists("SELECT COUNT(*) FROM record r"
+                + " JOIN size sz ON sz.id=r.szid"
+                + " JOIN style st ON st.id=sz.stid"
+                + " WHERE st.gid=? AND r.cnt>0", String.valueOf(gid));
+    }
+
+    /** 款式下是否已经记过账。 */
+    public boolean styleHasRecords(long stid) {
+        return exists("SELECT COUNT(*) FROM record r"
+                + " JOIN size sz ON sz.id=r.szid"
+                + " WHERE sz.stid=? AND r.cnt>0", String.valueOf(stid));
+    }
+
+    /** 尺码是否已经记过账。 */
+    public boolean sizeHasRecords(long szid) {
+        return exists("SELECT COUNT(*) FROM record WHERE szid=? AND cnt>0", String.valueOf(szid));
     }
 
     // ------------------------------------------------------------ 重名校验

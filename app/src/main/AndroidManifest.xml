@@ -8,12 +8,14 @@
         android:supportsRtl="false"
         android:theme="@style/AppTheme">
 
+        <!--
+            不接管 configChanges、也不锁竖屏：旋转 / 分屏 / 字体放大时交给系统重建，
+            页面状态靠 onSaveInstanceState 恢复（当前页签 + 正在补录的日期）。
+        -->
         <activity
             android:name=".MainActivity"
-            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout"
             android:exported="true"
             android:label="@string/app_name"
-            android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

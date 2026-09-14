@@ -110,12 +110,17 @@ public class ManageView extends FrameLayout {
                     reload();
                     return true;
                 })));
-        head.addView(tinyBtn(c, "删除", true, v ->
-                Ui.confirm(c, "删除分组", "会同时删掉「" + g.name + "」下的所有款式、尺码和计数记录，确定吗？",
-                        "删除", () -> {
-                            db.deleteGroup(g.id);
-                            reload();
-                        })));
+        head.addView(tinyBtn(c, "删除", true, v -> {
+            if (db.groupHasRecords(g.id)) {
+                Ui.toast(c, "「" + g.name + "」已记过账，不能删除；要改就点「重命名」");
+                return;
+            }
+            Ui.confirm(c, "删除分组", "会同时删掉「" + g.name + "」下的所有款式和尺码，确定吗？",
+                    "删除", () -> {
+                        db.deleteGroup(g.id);
+                        reload();
+                    });
+        }));
         card.addView(head);
 
         card.addView(Ui.divider(c, Ui.LINE, 1), Ui.lpTop(LayoutParams.MATCH_PARENT,
@@ -174,12 +179,17 @@ public class ManageView extends FrameLayout {
                     reload();
                     return true;
                 })));
-        head.addView(tinyBtn(c, "删除", true, v ->
-                Ui.confirm(c, "删除款式", "会同时删掉「" + s.code + "」的所有尺码和计数记录，确定吗？",
-                        "删除", () -> {
-                            db.deleteStyle(s.id);
-                            reload();
-                        })));
+        head.addView(tinyBtn(c, "删除", true, v -> {
+            if (db.styleHasRecords(s.id)) {
+                Ui.toast(c, "货号「" + s.code + "」已记过账，不能删除；要改就点「编辑」");
+                return;
+            }
+            Ui.confirm(c, "删除款式", "会同时删掉「" + s.code + "」的所有尺码，确定吗？",
+                    "删除", () -> {
+                        db.deleteStyle(s.id);
+                        reload();
+                    });
+        }));
         box.addView(head);
 
         FlowLayout flow = new FlowLayout(c, 8, 8);
@@ -205,7 +215,11 @@ public class ManageView extends FrameLayout {
                                 return true;
                             });
                         } else {
-                            Ui.confirm(c, "删除尺码", "会同时删掉「" + z.name + "」的计数记录，确定吗？",
+                            if (db.sizeHasRecords(z.id)) {
+                                Ui.toast(c, "尺码「" + z.name + "」已记过账，不能删除；要改就选「重命名」");
+                                return;
+                            }
+                            Ui.confirm(c, "删除尺码", "确定删掉尺码「" + z.name + "」？",
                                     "删除", () -> {
                                         db.deleteSize(z.id);
                                         reload();
@@ -363,9 +377,18 @@ public class ManageView extends FrameLayout {
         return rows.size();
     }
 
-    /** CSV 字段转义：含逗号 / 引号 / 换行时整体加引号，内部引号翻倍。 */
+    /**
+     * CSV 字段转义。分两步：
+     * 1. 以 = + - @ 开头的内容会被 Excel / Sheets 当成公式执行（用户给分组起名「=1+1」就能触发），
+     *    先补一个单引号，让它落成纯文本；
+     * 2. 再做常规转义：含逗号 / 引号 / 换行时整体加引号，内部引号翻倍。
+     */
     private static String csv(String s) {
         if (s == null) return "";
+        if (!s.isEmpty()) {
+            char head = s.charAt(0);
+            if (head == '=' || head == '+' || head == '-' || head == '@') s = "'" + s;
+        }
         if (s.indexOf(',') < 0 && s.indexOf('"') < 0
                 && s.indexOf('\n') < 0 && s.indexOf('\r') < 0) {
             return s;

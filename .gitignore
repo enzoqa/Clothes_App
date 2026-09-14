@@ -2,6 +2,13 @@
 build/
 **/build/
 local.properties
+
+# 签名文件与构建产物，绝不入库
+*.jks
+*.keystore
+*.apk
+*.aab
+
 .workbuddy/
 .idea/
 *.iml

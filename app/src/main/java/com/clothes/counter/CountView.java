@@ -261,6 +261,16 @@ public class CountView extends FrameLayout {
         return day;
     }
 
+    /** 当前选中的分组，旋转 / 重建后接回去用。 */
+    public long currentGroupId() {
+        return gid;
+    }
+
+    /** 恢复上次停留的分组；分组已经不存在时按 -1 处理，reload 会自动落到第一个。 */
+    public void restoreGroup(long id) {
+        gid = id;
+    }
+
     public void reload() {
         // 万一看的日期跑到未来（改过系统时间），拉回今天
         if (day.compareTo(Dates.today()) > 0) day = Dates.today();
@@ -452,6 +462,10 @@ public class CountView extends FrameLayout {
         value.setMinWidth(Ui.dp(c, Ui.tablet(c, 68, 56)));
         TextView plus = Ui.buttonSized(c, "＋", Ui.PRIMARY, 0xFFFFFFFF, 0, bw, bh, 16, Ui.tablet(c, 24, 20));
 
+        // TalkBack 只念按钮上的「−」「＋」没人听得懂，补上尺码和动作
+        minus.setContentDescription("尺码 " + z.name + "，减少一件");
+        plus.setContentDescription("尺码 " + z.name + "，增加一件");
+
         // 单击走一步，按住连发；点数字仍是直接改件数
         Ui.holdRepeat(minus, 400, 130, () -> {
             db.addCount(z.id, day, -1);
@@ -503,12 +517,17 @@ public class CountView extends FrameLayout {
         if (b == null) return;
         long bid = b.id;
 
-        Map<Long, Integer> cur = db.sizeCounts(bid, day, day);
-        Map<Long, Integer> week = db.sizeCounts(bid, Dates.weekStart(day), Dates.weekEnd(day));
-        Map<Long, Integer> month = db.sizeCounts(bid, Dates.monthStart(day), Dates.monthEnd(day));
+        // 当日 / 本周 / 本月 / 本期累计四种口径，一次聚合查询拿全
+        Map<Long, int[]> stats = db.sizeStats(bid, day,
+                Dates.weekStart(day), Dates.weekEnd(day),
+                Dates.monthStart(day), Dates.monthEnd(day));
+
+        // 本期累计取全体尺码之和，等于整期的 SUM(cnt)
+        long grandBatch = 0;
+        for (int[] v : stats.values()) grandBatch += v[3];
 
         dateLabel.setText(Dates.pretty(day) + (Dates.isToday(day) ? " · 今天" : ""));
-        batchLabel.setText(b.name + " · 累计 " + db.batchTotal(bid) + " 件");
+        batchLabel.setText(b.name + " · 累计 " + grandBatch + " 件");
 
         long grandCur = 0, grandWeek = 0, grandMonth = 0;
         for (Db.Group g : groups) {
@@ -516,7 +535,10 @@ public class CountView extends FrameLayout {
             for (Db.Style s : g.styles) {
                 long st = 0, sw = 0, sm = 0;
                 for (Db.Size z : s.sizes) {
-                    int a = n(cur, z.id), c = n(week, z.id), e = n(month, z.id);
+                    int[] v = stats.get(z.id);
+                    int a = v == null ? 0 : v[0];
+                    int c = v == null ? 0 : v[1];
+                    int e = v == null ? 0 : v[2];
                     st += a;
                     sw += c;
                     sm += e;
@@ -550,10 +572,5 @@ public class CountView extends FrameLayout {
     private void setNum(Map<Long, TextView> m, long key, long value) {
         TextView tv = m.get(key);
         if (tv != null) tv.setText(String.valueOf(value));
-    }
-
-    private static int n(Map<Long, Integer> m, long id) {
-        Integer v = m.get(id);
-        return v == null ? 0 : v;
     }
 }

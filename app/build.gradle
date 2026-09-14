@@ -12,6 +12,7 @@ android {
         targetSdk 35
         versionCode 1
         versionName "1.0"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
@@ -29,8 +30,11 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
-    lint {
-        abortOnError false
-        checkReleaseBuilds false
-    }
+    // Lint 用默认策略：有 error 就让构建失败。之前 abortOnError=false 等于把门禁关了。
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
 }

@@ -98,11 +98,13 @@ public class MainActivity extends Activity {
         // 先按“没有系统栏”算一遍兜底，之后 insets 回调会修正成真实高度。
         applySystemBarSpace(0, 0);
         if (savedInstanceState != null) {
-            // 进程被系统杀掉后重建：上次停在哪个页签、补录到哪一天，都接上，
+            // 进程被杀、以及旋转 / 分屏 / 字体放大触发重建时都走这里：
+            // 上次停在哪个页签、补录到哪一天、在看哪个分组，都接上，
             // 不然补录到一半回来发现落回了今天，很容易把账记错日子。
             int tab = savedInstanceState.getInt("tab", 0);
             currentTab = tab >= 0 && tab < pages.length ? tab : 0;
             countView.restoreDay(savedInstanceState.getString("day"));
+            countView.restoreGroup(savedInstanceState.getLong("gid", -1));
         }
         select(currentTab);
     }
@@ -159,6 +161,8 @@ public class MainActivity extends Activity {
             icons[i] = icon;
             labels[i] = label;
 
+            // 页签里只有图标 + 两个字的标签，读屏时补一个完整的说法
+            item.setContentDescription(TAB_NAME[i] + "页签");
             item.setOnClickListener(v -> select(idx));
             nav.addView(item, Ui.lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         }
@@ -222,6 +226,7 @@ public class MainActivity extends Activity {
         super.onSaveInstanceState(outState);
         outState.putInt("tab", currentTab);
         outState.putString("day", countView.currentDay());
+        outState.putLong("gid", countView.currentGroupId());
     }
 
     @Override

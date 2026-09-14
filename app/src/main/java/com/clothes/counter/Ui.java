@@ -76,13 +76,6 @@ public final class Ui {
         return d;
     }
 
-    public static GradientDrawable gradientTB(int[] colors, float radiusDp, Context c) {
-        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, colors);
-        d.setShape(GradientDrawable.RECTANGLE);
-        d.setCornerRadius(dp(c, radiusDp));
-        return d;
-    }
-
     public static Drawable ripple(Drawable content) {
         return new RippleDrawable(ColorStateList.valueOf(0x1F000000), content, null);
     }
@@ -159,8 +152,10 @@ public final class Ui {
     /**
      * 可长按连发的按钮：单击一下走一步，按住 holdMillis 后开始连发（间隔 intervalMillis）。
      * 衣物计数的核心动作就是连续 +1，按住连发比反复点按省力得多。
-     * 触摸事件在这里全权接管（DOWN 返回 true），单击与连发都在触摸序列里结算；
-     * OnClickListener 只留给无障碍服务的 performClick 用，两条路不会重复触发。
+     * <p>
+     * 触摸事件在这里全权接管（DOWN 返回 true），但计数动作一律交回 OnClickListener：
+     * 短按走 performClick()，连发才直接 step.run()。这样手势、无障碍服务两条路
+     * 都只有一处结算点，不会一次点击记两件。
      */
     public static void holdRepeat(final View v, long holdMillis, long intervalMillis, Runnable step) {
         Handler h = new Handler(Looper.getMainLooper());
@@ -194,9 +189,9 @@ public final class Ui {
                     boolean wasPressed = view.isPressed();
                     view.setPressed(false);
                     h.removeCallbacksAndMessages(null);
-                    // 在按钮上抬起、且从没进入连发 → 这是一次单击，补上这一步
+                    // 在按钮上抬起、且从没进入连发 → 这是一次单击，交给 OnClickListener 结算
                     if (ev.getActionMasked() == MotionEvent.ACTION_UP && !repeating[0] && wasPressed) {
-                        step.run();
+                        view.performClick();
                     }
                     repeating[0] = false;
                     return true;
@@ -240,12 +235,6 @@ public final class Ui {
         return v;
     }
 
-    public static View spacer(Context c, float hDp) {
-        View v = new View(c);
-        v.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(c, hDp)));
-        return v;
-    }
-
     /**
      * 重建列表内容时保持滚动位置：先记下位置，重建完再贴回去（多出的部分自动夹到内容底）。
      * 直接 removeAllViews 会让 ScrollView 短暂失去高度、被夹回 0，
@@ -285,12 +274,6 @@ public final class Ui {
 
     public static LinearLayout.LayoutParams lpTop(int w, int h, float topDp, Context c) {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, h);
-        p.topMargin = dp(c, topDp);
-        return p;
-    }
-
-    public static LinearLayout.LayoutParams lpWeightTop(int w, int h, float weight, float topDp, Context c) {
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, h, weight);
         p.topMargin = dp(c, topDp);
         return p;
     }
