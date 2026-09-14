@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 衣物的轮廓 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M30,34 L45,29 L63,29 L78,34 L84,48 L74,58 L74,80 L34,80 L34,58 L24,48 Z" />
+
+    <!-- 衣物横线 -->
+    <path
+        android:fillColor="#BBD3FF"
+        android:pathData="M34,64 L74,64 L74,68 L34,68 Z" />
+</vector>
