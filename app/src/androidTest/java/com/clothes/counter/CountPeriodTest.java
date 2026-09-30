@@ -329,6 +329,29 @@ public class CountPeriodTest {
     }
 
     @Test
+    public void 未来建期后回拨日期_今日仍归当前期_历史补录不改变() {
+        String today = Dates.today();
+        String yesterday = Dates.prevDay(today);
+        long oldBatch = db.currentBatch().id;
+        db.getWritableDatabase().execSQL("UPDATE batch SET start_day=? WHERE id=?",
+                new Object[]{yesterday, oldBatch});
+        long sz = firstSizeId();
+        db.setCount(oldBatch, sz, yesterday, 5);
+        insertBatch("未来创建的新期", Dates.nextDay(today));
+        long newBatch = db.currentBatch().id;
+
+        assertNotEquals(oldBatch, newBatch);
+        assertEquals(newBatch, db.batchIdOf(today));
+        assertEquals(oldBatch, db.batchIdOf(yesterday));
+        db.addCount(sz, today, 2);
+        db.addCount(sz, yesterday, 1);
+        assertEquals(2, db.countOf(newBatch, sz, today));
+        assertEquals(0, db.countOf(oldBatch, sz, today));
+        assertEquals(6, db.countOf(oldBatch, sz, yesterday));
+        assertEquals(0, db.countOf(newBatch, sz, yesterday));
+    }
+
+    @Test
     public void 日期回拨后新期仍是当前期_日期恢复后也不串回旧期() {
         String today = Dates.today();
         long oldBatch = db.currentBatch().id;

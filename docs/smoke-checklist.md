@@ -165,7 +165,7 @@
 # 完整构建
 ./gradlew assembleDebug
 
-# 仪器测试（数据库迁移 / 跨期计数 / 件数上限 / 跨日累计 / 删除保护 / 重名与写失败，23 条）
+# 仪器测试（数据库迁移 / 跨期计数 / 件数上限 / 跨日累计 / 删除保护 / 重名与写失败，35 条）
 # ⚠️ 只能在模拟器或专用测试机上用下面这条；真机请按上一节手动装 + am instrument
 ./gradlew connectedDebugAndroidTest
 ```
@@ -207,7 +207,15 @@ ANDROID_SERIAL=emulator-5554 ./gradlew connectedDebugAndroidTest
 - 日期回拨后开启新期：计数、统计、管理与历史须指向最后创建的新期；恢复日期后也不能串回旧期。
 - 统计选择“本期”并展开分组后旋转：口径与展开状态保留。
 - 历史展开一期后旋转：该期继续展开。
-- 新增回归在 `CountPeriodTest` / `PageStateTest` 中；本次构建了测试 APK，但设备拒绝 USB 安装，尚未执行仪器测试。
+- 新增回归在 `CountPeriodTest` / `PageStateTest` 中。1.0.1 原平板拒绝 USB 安装；1.0.2 已在 `emulator-5554` 执行全部 35 条仪器测试并通过。
 - Release 使用独立正式签名；私密备份整个 `.local-signing` 目录，包含密钥与密码配置，不能提交 Git。
 - `./gradlew assembleRelease` 读取本地 `.local-signing/signing.properties`：`storeFile`、`storePassword`、`keyAlias`、`keyPassword`。新 checkout 需先恢复签名文件。
 - 新正式签名不能直接覆盖旧调试签名；已有账目时不要卸载旧版。相同调试证书的 Debug 包可以覆盖升级。
+
+
+## 12. 1.0.2 计数写入边界修复
+
+- 每次点加减（含长按连发）或打开修改件数弹窗前同步检查日期；跨午夜后的首次点击直接记到今天，不等 30 秒定时器。
+- 今日计数统一归最后创建的当前期，即使该期建期日因系统回拨落到未来；历史补录仍按日期归期。
+- 回归结果：29 条 JVM 测试、35 条设备仪器测试、Debug/Release 构建与 Lint 全部通过（Lint 各 0 errors、16 warnings）。
+- 仪器测试使用独立测试数据库，午夜页面测试结束后恢复 Db 单例，不改系统时间、不碰已有真实账目。

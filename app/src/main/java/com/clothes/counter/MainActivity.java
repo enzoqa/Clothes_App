@@ -191,7 +191,8 @@ public class MainActivity extends Activity {
         uiTick.removeCallbacks(dayWatch);
     }
 
-    private void checkDayRollover() {
+    /** 定时、恢复前台和每次计数前都同步检查，避免午夜后仍写入旧日期。 */
+    public void checkDayRollover() {
         String day = Dates.today();
         if (shownDay == null) {
             shownDay = day;

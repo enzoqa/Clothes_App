@@ -348,16 +348,19 @@ public class Db extends SQLiteOpenHelper {
     }
 
     /**
-     * 某一天该落到哪一期：取「建期日 ≤ 这一天」里最后创建的一期。
+     * 今天归当前期；历史补录取「建期日 ≤ 这一天」里最后创建的一期。
      * 注意这指的是**写入时**的归属 —— 若某天先记了账、当天又开了新计数，
      * 那这一天会同时存在两期里（各自的数据互不干扰），这是正常的。
      * <p>
      * 只填 id / name / startDay：要给用户看区间和合计，用 {@link #currentBatch()} 或 {@link #batches()}。
      */
     public Batch batchOf(String day) {
+        // 系统日期回拨可能让当前期的建期日落到未来，今日计数仍须与统计/管理一致。
+        boolean today = Dates.isToday(day);
         Cursor c = getReadableDatabase().rawQuery(
-                "SELECT id,name,start_day FROM batch WHERE start_day<=?"
-                        + " ORDER BY id DESC LIMIT 1", new String[]{day});
+                "SELECT id,name,start_day FROM batch"
+                        + (today ? "" : " WHERE start_day<=?")
+                        + " ORDER BY id DESC LIMIT 1", today ? null : new String[]{day});
         Batch b = null;
         if (c.moveToFirst()) b = new Batch(c.getLong(0), c.getString(1), c.getString(2));
         c.close();

@@ -13,6 +13,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
 
+import java.lang.reflect.Field;
+
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
@@ -55,6 +57,78 @@ public class PageStateTest {
             stats.saveState(restored);
             assertEquals(0, restored.getInt("statsMode"));
         });
+    }
+
+    @Test
+    public void 午夜后首次点击立即记到今天_主动补录仍写原日期() throws Exception {
+        Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        Context context = instrumentation.getTargetContext();
+        String databaseName = "midnight_page_test.db";
+        context.deleteDatabase(databaseName);
+        Db isolated = new Db(context, databaseName);
+        Field singleton = Db.class.getDeclaredField("S");
+        singleton.setAccessible(true);
+        Object previous = singleton.get(null);
+        singleton.set(null, isolated);
+        Activity activity = null;
+        try {
+            long sizeId = isolated.loadAll().get(0).styles.get(0).sizes.get(0).id;
+            Intent intent = new Intent(context, MainActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity = instrumentation.startActivitySync(intent);
+            Activity target = activity;
+            Field shownDay = MainActivity.class.getDeclaredField("shownDay");
+            shownDay.setAccessible(true);
+            String today = Dates.today();
+            String yesterday = Dates.prevDay(today);
+            instrumentation.runOnMainSync(() -> {
+                CountView count = findCount(target.getWindow().getDecorView());
+                assertNotNull(count);
+                // 模拟跨午夜前的页面状态，不改系统时间，也不碰真实账目。
+                count.restoreDay(yesterday);
+                count.reload();
+                try {
+                    shownDay.set(target, yesterday);
+                } catch (IllegalAccessException e) {
+                    throw new AssertionError(e);
+                }
+                View plus = find(target.getWindow().getDecorView(), "尺码 -1，增加一件", true);
+                assertNotNull(plus);
+                plus.performClick();
+                assertEquals(today, count.currentDay());
+                assertEquals(1, isolated.countOf(isolated.batchIdOf(today), sizeId, today));
+                assertEquals(0, isolated.countOf(isolated.batchIdOf(yesterday), sizeId, yesterday));
+
+                // 同一天主动补录昨天，不应被写前检查强制改成今天。
+                count.restoreDay(yesterday);
+                count.reload();
+                find(target.getWindow().getDecorView(), "尺码 -1，增加一件", true).performClick();
+                assertEquals(yesterday, count.currentDay());
+                assertEquals(1, isolated.countOf(isolated.batchIdOf(yesterday), sizeId, yesterday));
+                assertEquals(1, isolated.countOf(isolated.batchIdOf(today), sizeId, today));
+            });
+        } finally {
+            if (activity != null) {
+                Activity target = activity;
+                instrumentation.runOnMainSync(target::finish);
+                instrumentation.waitForIdleSync();
+            }
+            singleton.set(null, previous);
+            isolated.close();
+            context.deleteDatabase(databaseName);
+        }
+    }
+
+    private static CountView findCount(View view) {
+        if (view instanceof CountView) return (CountView) view;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                CountView count = findCount(group.getChildAt(i));
+                if (count != null) return count;
+            }
+        }
+        return null;
     }
 
     @Test

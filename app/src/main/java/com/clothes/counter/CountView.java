@@ -478,6 +478,7 @@ public class CountView extends FrameLayout {
         Ui.holdRepeat(plus, 400, 130, () -> bump(z, 1, plus));
         // 点数字可直接改成任意件数；留空视为 0
         value.setOnClickListener(v -> {
+            ((MainActivity) c).checkDayRollover();
             final String d = day;
             final long bid = db.batchIdOf(d);
             Ui.inputNumber(c, "修改 " + z.name + " · " + Dates.pretty(d) + " 的件数",
@@ -520,6 +521,7 @@ public class CountView extends FrameLayout {
      * 到上限了提示上限，写库失败提示保存失败，两种情况都不刷新（数字本来就没变）。
      */
     private void bump(Db.Size z, int delta, View btn) {
+        ((MainActivity) getContext()).checkDayRollover();
         try {
             if (!db.addCount(pageBatch(), z.id, day, delta)) {
                 Ui.toast(getContext(), "「" + z.name + "」件数已达上限，不能再加了");
