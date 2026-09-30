@@ -163,7 +163,8 @@ public final class Ui {
         Runnable repeater = new Runnable() {
             @Override
             public void run() {
-                // 手指滑出按钮（pressed 被框架置回 false）就自停，滑回来会继续
+                // 手指滑出按钮（pressed 被框架置回 false）就自停；框架不会因为滑回来
+                // 而恢复按压态，所以滑出即视为取消本次按压（与系统按钮的取消语义一致）
                 if (!v.isPressed()) return;
                 step.run();
                 h.postDelayed(this, intervalMillis);

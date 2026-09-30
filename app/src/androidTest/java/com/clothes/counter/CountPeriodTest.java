@@ -329,6 +329,25 @@ public class CountPeriodTest {
     }
 
     @Test
+    public void 日期回拨后新期仍是当前期_日期恢复后也不串回旧期() {
+        String today = Dates.today();
+        long oldBatch = db.currentBatch().id;
+        long sz = firstSizeId();
+        db.setCount(oldBatch, sz, today, 5);
+        insertBatch("回拨后新期", Dates.prevDay(today));
+        long newBatch = db.batchIdOf(Dates.prevDay(today));
+
+        assertNotEquals(oldBatch, newBatch);
+        assertEquals(newBatch, db.currentBatch().id);
+        assertEquals(newBatch, db.batches().get(0).id);
+        assertEquals(true, db.batches().get(0).current);
+        assertEquals(newBatch, db.batchIdOf(today));
+        db.addCount(sz, today, 2);
+        assertEquals(2, db.countOf(newBatch, sz, today));
+        assertEquals(5, db.countOf(oldBatch, sz, today));
+    }
+
+    @Test
     public void 默认期名跨年也不能撞上上一年的同名期() {
         // 2026 年 9 月已经有一期（老格式，不带年份）
         insertBatch("9月第1次", "2026-09-05");
@@ -351,11 +370,15 @@ public class CountPeriodTest {
         insertBatch("9月第1次", "2026-09-05");        // 老格式
         insertBatch("2026年9月第1次", "2026-09-08");   // 新格式
         insertBatch("客户", "2026-09-20");            // 用户自定义名
+        // 死角：手动起的名字写的是 2026 年 9 月，建期日却不在 9 月 ——
+        // 只按「建期日在当月」算序号会漏掉它，生成完必须再全局查一遍、撞了就顺延
+        insertBatch("2026年9月第2次", "2026-08-31");
 
         for (String day : new String[]{"2026-09-14", "2027-09-14", "2028-09-01"}) {
             String n = db.nextBatchName(day);
             assertEquals("生成的默认名不能已经被占用：" + n, false, db.batchNameTaken(n));
         }
+        assertEquals("撞名的序号要被顺延跳过", "2026年9月第3次", db.nextBatchName("2026-09-14"));
     }
 
     @Test

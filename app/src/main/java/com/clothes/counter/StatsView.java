@@ -1,6 +1,7 @@
 package com.clothes.counter;
 
 import android.content.Context;
+import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -69,6 +70,24 @@ public class StatsView extends FrameLayout {
             if (i > 0) lp.leftMargin = Ui.dp(c, 3);
             segBox.addView(t, lp);
         }
+    }
+
+    public void saveState(Bundle state) {
+        state.putInt("statsMode", mode);
+        long[] ids = new long[expanded.size()];
+        int i = 0;
+        for (Map.Entry<Long, Boolean> entry : expanded.entrySet()) {
+            if (Boolean.TRUE.equals(entry.getValue())) ids[i++] = entry.getKey();
+        }
+        state.putLongArray("statsExpanded", java.util.Arrays.copyOf(ids, i));
+    }
+
+    public void restoreState(Bundle state) {
+        int savedMode = state.getInt("statsMode", MODE_DAY);
+        mode = savedMode >= MODE_DAY && savedMode <= MODE_BATCH ? savedMode : MODE_DAY;
+        expanded.clear();
+        long[] ids = state.getLongArray("statsExpanded");
+        if (ids != null) for (long id : ids) expanded.put(id, true);
     }
 
     public void reload() {

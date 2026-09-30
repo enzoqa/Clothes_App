@@ -361,7 +361,9 @@ public class ManageView extends FrameLayout {
                 fail = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
             }
             final String msg = fail == null ? "已导出 " + n + " 笔记录" : "导出失败：" + fail;
-            a.runOnUiThread(() -> Ui.toast(getContext(), msg));
+            // 用 application context：导出期间用户可能已经退出页面，别吊着已销毁的 Activity
+            Context app = a.getApplicationContext();
+            a.runOnUiThread(() -> Ui.toast(app, msg));
         }).start();
     }
 
@@ -388,8 +390,10 @@ public class ManageView extends FrameLayout {
 
     /**
      * CSV 字段转义。分两步：
-     * 1. 以 = + - @ 开头的内容会被 Excel / Sheets 当成公式执行（用户给分组起名「=1+1」就能触发），
-     *    先补一个单引号，让它落成纯文本；
+     * 1. 会被 Excel / Sheets 当成公式执行的内容（用户给分组起名「=1+1」就能触发），
+     *    先补一个单引号，让它落成纯文本。范围要收窄：
+     *    「-1」「-2」这种纯数字是本应用的默认尺码名，Excel 只会把它读成数值 -1，
+     *    没有注入风险，加前缀反而让导出文件里所有尺码都变成「'-1」—— 撇号会原样显示；
      * 2. 再做常规转义：含逗号 / 引号 / 换行时整体加引号，内部引号翻倍。
      * <p>
      * 包内可见是为了能被 CsvEscapeTest 直接调 —— 这是导出唯一会被 Excel 执行的地方，值得钉死。
@@ -398,13 +402,33 @@ public class ManageView extends FrameLayout {
         if (s == null) return "";
         if (!s.isEmpty()) {
             char head = s.charAt(0);
-            if (head == '=' || head == '+' || head == '-' || head == '@') s = "'" + s;
+            if (head == '=' || head == '@'
+                    || ((head == '+' || head == '-') && !isPlainNumber(s))) {
+                s = "'" + s;
+            }
         }
         if (s.indexOf(',') < 0 && s.indexOf('"') < 0
                 && s.indexOf('\n') < 0 && s.indexOf('\r') < 0) {
             return s;
         }
         return '"' + s.replace("\"", "\"\"") + '"';
+    }
+
+    /** 「-1」「+2.5」这类 Excel 只会读成数值的写法；「-1+1」这种公式形态不算。 */
+    private static boolean isPlainNumber(String s) {
+        boolean dot = false, digit = false;
+        for (int i = 1; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (ch == '.') {
+                if (dot) return false;
+                dot = true;
+            } else if (ch >= '0' && ch <= '9') {
+                digit = true;
+            } else {
+                return false;
+            }
+        }
+        return digit;
     }
 
     private View hintCard(Context c, String title, String sub) {

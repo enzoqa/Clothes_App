@@ -90,12 +90,17 @@ public final class Dates {
         return (c.get(Calendar.MONTH) + 1) + "月" + c.get(Calendar.DAY_OF_MONTH) + "日 " + weekCn(c);
     }
 
-    /** 例：9月7日 - 9月13日 */
+    /** 例：9月7日 - 9月13日；跨年时带上两侧年份（12月28日 - 1月3日 看不出是哪年） */
     public static String prettyRange(String a, String b) {
         Calendar ca = parse(a);
         Calendar cb = parse(b);
-        return (ca.get(Calendar.MONTH) + 1) + "月" + ca.get(Calendar.DAY_OF_MONTH) + "日 - "
-                + (cb.get(Calendar.MONTH) + 1) + "月" + cb.get(Calendar.DAY_OF_MONTH) + "日";
+        boolean crossYear = ca.get(Calendar.YEAR) != cb.get(Calendar.YEAR);
+        return ymd(ca, crossYear) + " - " + ymd(cb, crossYear);
+    }
+
+    private static String ymd(Calendar c, boolean withYear) {
+        return (withYear ? c.get(Calendar.YEAR) + "年" : "")
+                + (c.get(Calendar.MONTH) + 1) + "月" + c.get(Calendar.DAY_OF_MONTH) + "日";
     }
 
     /** 例：2026年9月 */

@@ -119,8 +119,15 @@ public class DatesTest {
     }
 
     @Test
-    public void prettyRange_两端都带月日() {
-        assertEquals("12月29日 - 1月4日", Dates.prettyRange("2025-12-29", "2026-01-04"));
+    public void prettyRange_同年两端都带月日() {
+        assertEquals("9月7日 - 9月13日", Dates.prettyRange("2026-09-07", "2026-09-13"));
+    }
+
+    @Test
+    public void prettyRange_跨年时两侧都带年份() {
+        // 不带年份的「12月29日 - 1月4日」根本看不出是哪年，跨年的期必须带上
+        assertEquals("2025年12月29日 - 2026年1月4日",
+                Dates.prettyRange("2025-12-29", "2026-01-04"));
     }
 
     @Test

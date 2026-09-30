@@ -326,10 +326,10 @@ public class Db extends SQLiteOpenHelper {
 
     // ------------------------------------------------------------ 期
 
-    /** 当前正在计的这一期（最新一期）。起止/合计一并算好，调用方不用再查一遍。 */
+    /** 当前正在计的这一期（最后创建的一期，日期回拨不改变创建顺序）。 */
     public Batch currentBatch() {
         Cursor c = getReadableDatabase().rawQuery(
-                "SELECT id,name,start_day FROM batch ORDER BY start_day DESC, id DESC LIMIT 1", null);
+                "SELECT id,name,start_day FROM batch ORDER BY id DESC LIMIT 1", null);
         Batch b = null;
         if (c.moveToFirst()) b = new Batch(c.getLong(0), c.getString(1), c.getString(2));
         c.close();
@@ -348,7 +348,7 @@ public class Db extends SQLiteOpenHelper {
     }
 
     /**
-     * 某一天该落到哪一期：取「建期日 ≤ 这一天」里最新的一期。
+     * 某一天该落到哪一期：取「建期日 ≤ 这一天」里最后创建的一期。
      * 注意这指的是**写入时**的归属 —— 若某天先记了账、当天又开了新计数，
      * 那这一天会同时存在两期里（各自的数据互不干扰），这是正常的。
      * <p>
@@ -357,7 +357,7 @@ public class Db extends SQLiteOpenHelper {
     public Batch batchOf(String day) {
         Cursor c = getReadableDatabase().rawQuery(
                 "SELECT id,name,start_day FROM batch WHERE start_day<=?"
-                        + " ORDER BY start_day DESC, id DESC LIMIT 1", new String[]{day});
+                        + " ORDER BY id DESC LIMIT 1", new String[]{day});
         Batch b = null;
         if (c.moveToFirst()) b = new Batch(c.getLong(0), c.getString(1), c.getString(2));
         c.close();
@@ -381,7 +381,7 @@ public class Db extends SQLiteOpenHelper {
     public List<Batch> batches() {
         List<Batch> list = new ArrayList<>();
         Cursor c = getReadableDatabase().rawQuery(
-                "SELECT id,name,start_day FROM batch ORDER BY start_day DESC, id DESC", null);
+                "SELECT id,name,start_day FROM batch ORDER BY id DESC", null);
         while (c.moveToNext()) list.add(new Batch(c.getLong(0), c.getString(1), c.getString(2)));
         c.close();
 
@@ -450,15 +450,22 @@ public class Db extends SQLiteOpenHelper {
      */
     public String nextBatchName(String day) {
         String ym = monthKey(day);
-        int max = 0;
+        int seq = 0;
         Cursor c = getReadableDatabase().rawQuery(
                 "SELECT name FROM batch WHERE start_day LIKE ?", new String[]{ym + "%"});
         while (c.moveToNext()) {
             int k = seqOf(c.getString(0));
-            if (k > max) max = k;
+            if (k > seq) seq = k;
         }
         c.close();
-        return monthName(ym, max + 1);
+        // 只按「建期日在当月」算序号有个死角：用户手动把别的月建的期命名成「2026年9月第3次」，
+        // 这里算出来的默认名就会撞上它。所以生成后再全局查一遍，撞了就顺延，
+        // 保证「默认期名任何情况下都不是已占用的名字」。
+        String name;
+        do {
+            name = monthName(ym, ++seq);
+        } while (batchNameTaken(name));
+        return name;
     }
 
     /** 期名是否已被占用（手动起名时挡住重复）。 */
@@ -771,6 +778,10 @@ public class Db extends SQLiteOpenHelper {
     // ------------------------------------------------------------ 款式
 
     public long addStyle(long gid, String code, String name, String[] defaultSizes) {
+        // 与 addGroup 同理：同组货号唯一不能只靠界面先拦一道
+        if (code != null && styleCodeTaken(gid, code, -1)) {
+            throw new IllegalArgumentException("同组里货号「" + code + "」已存在");
+        }
         SQLiteDatabase d = getWritableDatabase();
         d.beginTransaction();
         try {
@@ -788,7 +799,16 @@ public class Db extends SQLiteOpenHelper {
         }
     }
 
+    /**
+     * 改款式。货号撞到同组别的款式同样在数据层拒绝（改回自己原来的货号不算重名）。
+     *
+     * @throws IllegalArgumentException 货号已被同组别的款式占用
+     */
     public void updateStyle(long id, String code, String name) {
+        long gid = longIdOf("SELECT gid FROM style WHERE id=?", String.valueOf(id));
+        if (code != null && gid >= 0 && styleCodeTaken(gid, code, id)) {
+            throw new IllegalArgumentException("同组里货号「" + code + "」已存在");
+        }
         ContentValues cv = new ContentValues();
         cv.put("code", code);
         cv.put("name", name);
@@ -824,11 +844,28 @@ public class Db extends SQLiteOpenHelper {
 
     // ------------------------------------------------------------ 尺码
 
+    /**
+     * 加尺码。同款式下重名在数据层直接拒绝，理由同 {@link #addGroup}。
+     *
+     * @throws IllegalArgumentException 同款下已有同名尺码
+     */
     public long addSize(long stid, String name) {
+        if (name != null && sizeNameTaken(stid, name, -1)) {
+            throw new IllegalArgumentException("这款已有尺码「" + name + "」");
+        }
         return insertSize(getWritableDatabase(), stid, name, nextSort("size", "WHERE stid=" + stid));
     }
 
+    /**
+     * 重命名尺码。撞到同款别的尺码同样拒绝（改回自己原来的名字不算重名）。
+     *
+     * @throws IllegalArgumentException 名字已被同款别的尺码占用
+     */
     public void renameSize(long id, String name) {
+        long stid = longIdOf("SELECT stid FROM size WHERE id=?", String.valueOf(id));
+        if (name != null && stid >= 0 && sizeNameTaken(stid, name, id)) {
+            throw new IllegalArgumentException("这款已有尺码「" + name + "」");
+        }
         ContentValues cv = new ContentValues();
         cv.put("name", name);
         getWritableDatabase().update("size", cv, "id=?", new String[]{String.valueOf(id)});
@@ -949,6 +986,14 @@ public class Db extends SQLiteOpenHelper {
 
     private List<Long> ids(String sql, String arg) {
         return idsIn(getReadableDatabase(), sql, arg);
+    }
+
+    /** 单值查询：查一行的某个 id 列；查不到返回 -1。 */
+    private long longIdOf(String sql, String arg) {
+        Cursor c = getReadableDatabase().rawQuery(sql, new String[]{arg});
+        long v = c.moveToFirst() ? c.getLong(0) : -1;
+        c.close();
+        return v;
     }
 
     private List<Long> idsIn(SQLiteDatabase d, String sql, String arg) {

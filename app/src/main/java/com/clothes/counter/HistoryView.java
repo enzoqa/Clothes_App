@@ -1,6 +1,7 @@
 package com.clothes.counter;
 
 import android.content.Context;
+import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -38,6 +39,19 @@ public class HistoryView extends FrameLayout {
         int p = Ui.dp(c, 14);
         root.setPadding(p, Ui.dp(c, 12), p, Ui.dp(c, 26));
         scroll.addView(root, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+    }
+
+    public void saveState(Bundle state) {
+        long[] ids = new long[expanded.size()];
+        int i = 0;
+        for (long id : expanded) ids[i++] = id;
+        state.putLongArray("historyExpanded", ids);
+    }
+
+    public void restoreState(Bundle state) {
+        expanded.clear();
+        long[] ids = state.getLongArray("historyExpanded");
+        if (ids != null) for (long id : ids) expanded.add(id);
     }
 
     public void reload() {

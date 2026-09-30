@@ -18,11 +18,30 @@ public class CsvEscapeTest {
     // ------------------------------------------------------------ 公式注入
 
     @Test
-    public void 四个公式前缀都被加单引号() {
+    public void 危险的公式形态都被加单引号() {
         assertEquals("'=1+1", ManageView.csv("=1+1"));
         assertEquals("'+SUM(A1:A2)", ManageView.csv("+SUM(A1:A2)"));
-        assertEquals("'-1", ManageView.csv("-1"));
+        assertEquals("'-1+1", ManageView.csv("-1+1"));
+        assertEquals("'-A1", ManageView.csv("-A1"));
         assertEquals("'@TEST", ManageView.csv("@TEST"));
+    }
+
+    @Test
+    public void 纯数字正负号不加前缀_默认尺码名不受污染() {
+        // -1/-2/-3 是新建款式自带的默认尺码名，Excel 只会把它们读成数值 -1，
+        // 没有注入风险；加前缀会让每份导出的尺码列都变成「'-1」（撇号原样显示）
+        assertEquals("-1", ManageView.csv("-1"));
+        assertEquals("-2", ManageView.csv("-2"));
+        assertEquals("+5", ManageView.csv("+5"));
+        assertEquals("-2.5", ManageView.csv("-2.5"));
+    }
+
+    @Test
+    public void 带符号但不是纯数字的仍然被挡() {
+        assertEquals("'-", ManageView.csv("-"));
+        assertEquals("'-.", ManageView.csv("-."));
+        assertEquals("'-1..2", ManageView.csv("-1..2"));
+        assertEquals("'-1e5", ManageView.csv("-1e5"));
     }
 
     @Test

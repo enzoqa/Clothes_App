@@ -111,6 +111,11 @@ public class MainActivity extends Activity {
             currentTab = tab >= 0 && tab < pages.length ? tab : 0;
             countView.restoreDay(savedInstanceState.getString("day"));
             countView.restoreGroup(savedInstanceState.getLong("gid", -1));
+            // shownDay 也要接上：不接的话跨午夜重建后 checkDayRollover 首次只赋值不比较，
+            // 补录日期会被静默恢复成昨天，没人提醒
+            shownDay = savedInstanceState.getString("shownDay");
+            statsView.restoreState(savedInstanceState);
+            historyView.restoreState(savedInstanceState);
         }
         select(currentTab);
     }
@@ -231,6 +236,9 @@ public class MainActivity extends Activity {
         outState.putInt("tab", currentTab);
         outState.putString("day", countView.currentDay());
         outState.putLong("gid", countView.currentGroupId());
+        outState.putString("shownDay", shownDay);
+        statsView.saveState(outState);
+        historyView.saveState(outState);
     }
 
     @Override

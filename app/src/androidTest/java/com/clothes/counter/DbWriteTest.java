@@ -92,6 +92,52 @@ public class DbWriteTest {
         assertEquals(true, db.groupNameTaken("B组", -1));
     }
 
+    // ------------------------------------------------------------ 货号 / 尺码重名
+
+    @Test
+    public void 货号和尺码重名由数据层自己挡住() {
+        Db.Group g = db.loadAll().get(0);
+        Db.Style s = g.styles.get(0);      // 示例款 8123，尺码 -1 -2 -3
+
+        try {
+            db.addStyle(g.id, s.code, "重复货号", null);
+            fail("同组重复货号应当被数据层拒绝");
+        } catch (IllegalArgumentException expected) {
+            // 正确：界面之外也得有底线
+        }
+        assertEquals("被拒绝之后不能多出款式", 1, db.loadAll().get(0).styles.size());
+
+        // 同货号跨组不算重复
+        long g2 = db.addGroup("B组");
+        assertTrue("不同组可以有同货号", db.addStyle(g2, s.code, "别组同款", null) > 0);
+
+        long other = db.addStyle(g.id, "7777", "另一款", null);
+        try {
+            db.updateStyle(other, s.code, "改成重复货号");
+            fail("编辑撞到同组别的货号应当被拒绝");
+        } catch (IllegalArgumentException expected) {
+            // 正确
+        }
+        db.updateStyle(other, "7777", "改回自己原来的货号");   // 不算重名
+
+        try {
+            db.addSize(s.id, "-1");
+            fail("同款重复尺码应当被数据层拒绝");
+        } catch (IllegalArgumentException expected) {
+            // 正确
+        }
+
+        long z = db.addSize(s.id, "-9");
+        try {
+            db.renameSize(z, "-1");
+            fail("重命名尺码撞到同款别的尺码应当被拒绝");
+        } catch (IllegalArgumentException expected) {
+            // 正确
+        }
+        db.renameSize(z, "-9");   // 改回自己原来的名字不算重名
+        assertTrue(db.sizeNameTaken(s.id, "-9", -1));
+    }
+
     // ------------------------------------------------------------ 写失败必须抛
 
     @Test

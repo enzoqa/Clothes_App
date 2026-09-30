@@ -83,7 +83,7 @@
 | --- | --- | --- |
 | `=1+1` | 文本 `=1+1`（不计算成 2） | 显示 2 |
 | `+SUM(A1:A2)` | 文本原样 | 被当公式 |
-| `-1` | 文本 `-1` | 被当公式/日期 |
+| `-1` | 原值 `-1`（允许 Excel 按数字显示） | 多出前导撇号或被当公式执行 |
 | `@TEST` | 文本原样 | 被当公式 |
 | `衣服,"A"` | 一列内完整显示 `衣服,"A"` | 被逗号拆成两列 |
 | 带换行的名字 | 同一单元格内换行 | 断成两行两列 |
@@ -156,7 +156,7 @@
 ## 附：自动化测试怎么跑
 
 ```bash
-# 日期计算 18 条 + CSV 转义 8 条（纯 JVM，秒级、不碰设备）
+# 日期计算 19 条 + CSV 转义 10 条（纯 JVM，不碰设备）
 ./gradlew testDebugUnitTest
 
 # 质量门禁：必须是 0 error，否则构建失败
@@ -200,3 +200,14 @@ ANDROID_SERIAL=emulator-5554 ./gradlew connectedDebugAndroidTest
 > `INSTALL_FAILED_USER_RESTRICTED`。遇到这个报错时先手动
 > `adb install -r -t app/build/outputs/apk/debug/app-debug.apk` 装一次，
 > 再用 `adb shell am instrument -w -r com.clothes.counter.test/androidx.test.runner.AndroidJUnitRunner` 直接跑测试。
+
+
+## 11. 本次修复回归与正式打包
+
+- 日期回拨后开启新期：计数、统计、管理与历史须指向最后创建的新期；恢复日期后也不能串回旧期。
+- 统计选择“本期”并展开分组后旋转：口径与展开状态保留。
+- 历史展开一期后旋转：该期继续展开。
+- 新增回归在 `CountPeriodTest` / `PageStateTest` 中；本次构建了测试 APK，但设备拒绝 USB 安装，尚未执行仪器测试。
+- Release 使用独立正式签名；私密备份整个 `.local-signing` 目录，包含密钥与密码配置，不能提交 Git。
+- `./gradlew assembleRelease` 读取本地 `.local-signing/signing.properties`：`storeFile`、`storePassword`、`keyAlias`、`keyPassword`。新 checkout 需先恢复签名文件。
+- 新正式签名不能直接覆盖旧调试签名；已有账目时不要卸载旧版。相同调试证书的 Debug 包可以覆盖升级。
