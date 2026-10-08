@@ -251,9 +251,12 @@ public class Db extends SQLiteOpenHelper {
             String ym = monthKey(days.get(i));
             Integer cur = used.get(ym);
             int next = (cur == null ? 0 : cur) + 1;
+            // ponytail: 升级时只有少量期名；期数很大时换 HashSet。
+            while (names.contains(monthName(ym, next))) next++;
             used.put(ym, next);
+            names.set(i, monthName(ym, next));
             ContentValues cv = new ContentValues();
-            cv.put("name", monthName(ym, next));
+            cv.put("name", names.get(i));
             db.update("batch", cv, "id=?", new String[]{String.valueOf(ids.get(i))});
         }
     }
@@ -720,6 +723,13 @@ public class Db extends SQLiteOpenHelper {
         cv.put("cnt", n);
         // replaceOrThrow = CONFLICT_REPLACE + 失败就抛。写账失败绝不能静默。
         d.replaceOrThrow("record", null, cv);
+        // 当前期在回拨后的今天实际记过账，就接住这个起点；明天补录同一天仍归这一期。
+        // 历史补录和旧期编辑不改起点；与记账共用事务，保存失败时一起回滚。
+        if (Dates.isToday(day)) {
+            d.execSQL("UPDATE batch SET start_day=? WHERE id=? AND start_day>?"
+                            + " AND id=(SELECT MAX(id) FROM batch)",
+                    new Object[]{day, batchId, day});
+        }
     }
 
     // ------------------------------------------------------------ 组

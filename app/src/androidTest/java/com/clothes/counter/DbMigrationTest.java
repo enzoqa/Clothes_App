@@ -227,6 +227,24 @@ public class DbMigrationTest {
         }
     }
 
+    @Test
+    public void v2升到v3_自动名避开其他月份的自定义期名() {
+        SQLiteDatabase db = openV2("2026年9月第1次");
+        try {
+            db.execSQL("UPDATE batch SET start_day='2026-08-15' WHERE id=2");
+            Db.migrate(db, 2, 3);
+            assertEquals(1, count(db,
+                    "SELECT COUNT(*) FROM batch WHERE name='2026年9月第1次'"));
+            assertEquals(1, count(db,
+                    "SELECT COUNT(*) FROM batch WHERE id=1 AND name='2026年9月第2次'"));
+            assertEquals(2, count(db, "SELECT COUNT(DISTINCT name) FROM batch"));
+            assertEquals(2, count(db, "SELECT COUNT(*) FROM record"));
+            assertEquals(10, scalar(db, "SELECT SUM(cnt) FROM record"));
+        } finally {
+            db.close();
+        }
+    }
+
     // ------------------------------------------------------------ 小工具
 
     private static int count(SQLiteDatabase db, String sql) {

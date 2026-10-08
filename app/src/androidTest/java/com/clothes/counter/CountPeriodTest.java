@@ -5,6 +5,7 @@ import static org.junit.Assert.assertNotEquals;
 
 import android.content.ContentValues;
 import android.content.Context;
+import android.database.Cursor;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -349,6 +350,32 @@ public class CountPeriodTest {
         assertEquals(0, db.countOf(oldBatch, sz, today));
         assertEquals(6, db.countOf(oldBatch, sz, yesterday));
         assertEquals(0, db.countOf(newBatch, sz, yesterday));
+    }
+
+    @Test
+    public void 回拨当天记账后_转为历史日期仍归原期_清零也保留起点() {
+        String today = Dates.today();
+        long oldBatch = db.currentBatch().id;
+        long sz = firstSizeId();
+        insertBatch("未来创建的新期", Dates.nextDay(today));
+        long newBatch = db.currentBatch().id;
+        db.addCount(sz, today, 2);
+        assertEquals(today, db.currentBatch().startDay);
+        db.setCount(newBatch, sz, today, 0);
+
+        // 日期成为昨天时 batchOf 会走这条历史查询，无需修改设备时间。
+        Cursor c = db.getReadableDatabase().rawQuery(
+                "SELECT id FROM batch WHERE start_day<=? ORDER BY id DESC LIMIT 1",
+                new String[]{today});
+        try {
+            assertEquals(true, c.moveToFirst());
+            assertEquals(newBatch, c.getLong(0));
+        } finally {
+            c.close();
+        }
+        assertEquals(0, db.batchTotal(oldBatch));
+        assertEquals(0, db.batchTotal(newBatch));
+        assertEquals(oldBatch, db.batchIdOf(Dates.prevDay(today)));
     }
 
     @Test
