@@ -1,5 +1,6 @@
 package com.clothes.counter;
 
+import android.app.DatePickerDialog;
 import android.content.Context;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -10,6 +11,8 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -152,6 +155,10 @@ public class HistoryView extends FrameLayout {
         card.addView(Ui.divider(c, Ui.LINE, 1), Ui.lpTop(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 12, c));
 
+        TextView add = Ui.btnDash(c, "＋  补录本期记录", Ui.PRIMARY, 46);
+        add.setOnClickListener(v -> addDetail(c, b));
+        card.addView(add, Ui.lpTop(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, 10, c));
+
         List<Db.DetailRow> rows = db.batchDetail(b.id);
         if (rows.isEmpty()) {
             card.addView(Ui.tv(c, "这一期还没有计过数", 12, Ui.TEXT2), Ui.lpTop(
@@ -195,7 +202,7 @@ public class HistoryView extends FrameLayout {
                 // 旧期当天记错的账只能从这里纠 —— 所以这里的写入必须带期号。
                 line.setBackground(Ui.ripple(Ui.round(8, 0x00000000, c)));
                 line.setPadding(Ui.dp(c, 6), Ui.dp(c, 5), Ui.dp(c, 6), Ui.dp(c, 5));
-                line.setOnClickListener(v -> editDetail(c, b.id, r));
+                line.setOnClickListener(v -> editDetail(c, b.id, b.name, r));
                 LinearLayout.LayoutParams llp = Ui.lpTop(ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT, 4, c);
                 llp.leftMargin = Ui.dp(c, 6);
@@ -205,14 +212,61 @@ public class HistoryView extends FrameLayout {
         return card;
     }
 
+    /** 补录始终带上所选期号，清零后的旧期也能重新记回。 */
+    private void addDetail(Context c, Db.Batch b) {
+        List<Db.DetailRow> choices = new ArrayList<>();
+        for (Db.Group g : db.loadAll()) {
+            for (Db.Style s : g.styles) {
+                for (Db.Size z : s.sizes) {
+                    Db.DetailRow r = new Db.DetailRow();
+                    r.group = g.name;
+                    r.code = s.code;
+                    r.size = z.name;
+                    r.szid = z.id;
+                    choices.add(r);
+                }
+            }
+        }
+        if (choices.isEmpty()) {
+            Ui.toast(c, "还没有尺码，请先去「管理」添加");
+            return;
+        }
+        String[] labels = new String[choices.size()];
+        for (int i = 0; i < labels.length; i++) {
+            Db.DetailRow r = choices.get(i);
+            labels[i] = r.group + " · " + r.code + " · " + r.size;
+        }
+        Ui.pick(c, "补录「" + b.name + "」：选择尺码", labels, which -> {
+            Db.DetailRow r = choices.get(which);
+            String initial = b.dataEnd == null ? b.startDay : b.dataEnd;
+            if (initial.compareTo(Dates.today()) > 0) initial = Dates.today();
+            Calendar init = Dates.parse(initial);
+            DatePickerDialog picker = new DatePickerDialog(c, (dp, y, m, d) -> {
+                Calendar picked = Calendar.getInstance();
+                picked.set(y, m, d);
+                r.day = Dates.fmt(picked);
+                if (r.day.compareTo(Dates.today()) > 0) {
+                    Ui.toast(c, "不能记到以后");
+                    return;
+                }
+                r.cnt = db.countOf(b.id, r.szid, r.day);
+                editDetail(c, b.id, b.name, r);
+            }, init.get(Calendar.YEAR), init.get(Calendar.MONTH), init.get(Calendar.DAY_OF_MONTH));
+            picker.setTitle("补录「" + b.name + "」：选择日期");
+            picker.getDatePicker().setMaxDate(System.currentTimeMillis());
+            picker.show();
+        });
+    }
+
     /**
      * 改「这一期」里某天某尺码的件数。
      * 一定要带期号：同一天可能横跨两期，不带期号写回去只会改到最新那一期，
      * 用户点了旧期的明细、改的却是新期的账，那就更糟了。
      * 改成 0 等于把这笔从这一期清掉，别的期不受影响。
      */
-    private void editDetail(final Context c, final long batchId, final Db.DetailRow r) {
-        Ui.inputNumber(c, "修改 " + r.size + " · " + Dates.pretty(r.day) + " 的件数",
+    private void editDetail(final Context c, final long batchId, String batchName, final Db.DetailRow r) {
+        Ui.inputNumber(c, "修改「" + batchName + "」\n" + r.group + " · " + r.code
+                        + " · " + r.size + " · " + Dates.pretty(r.day),
                 "输入件数", String.valueOf(r.cnt), s -> {
                     int n = 0;
                     if (!s.isEmpty()) {

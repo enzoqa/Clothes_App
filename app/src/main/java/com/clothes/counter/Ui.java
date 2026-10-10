@@ -32,7 +32,6 @@ public final class Ui {
     public static final int CARD = 0xFFFFFFFF;
     public static final int PRIMARY = 0xFF3D7BFF;
     public static final int PRIMARY_DEEP = 0xFF2559D6;
-    public static final int ACCENT = 0xFFFF7A59;
     public static final int TEXT = 0xFF14172B;
     public static final int TEXT2 = 0xFF8A90A8;
     public static final int LINE = 0xFFEBEFF8;
@@ -288,18 +287,17 @@ public final class Ui {
     }
 
     /** 单输入框弹窗。 */
-    public static void input(Context c, String title, String hint, String initial,
-                             boolean multiline, TextCb cb) {
-        inputCore(c, title, hint, initial, multiline, false, cb);
+    public static void input(Context c, String title, String hint, String initial, TextCb cb) {
+        inputCore(c, title, hint, initial, false, cb);
     }
 
     /** 数字键盘版单输入框：给「件数」这类纯数字输入用，从源头挡住非数字字符。 */
     public static void inputNumber(Context c, String title, String hint, String initial, TextCb cb) {
-        inputCore(c, title, hint, initial, false, true, cb);
+        inputCore(c, title, hint, initial, true, cb);
     }
 
     private static void inputCore(Context c, String title, String hint, String initial,
-                                  boolean multiline, boolean numeric, TextCb cb) {
+                                  boolean numeric, TextCb cb) {
         EditText et = new EditText(c);
         et.setText(initial == null ? "" : initial);
         et.setHint(hint);
@@ -311,16 +309,8 @@ public final class Ui {
             et.setKeyListener(DigitsKeyListener.getInstance(false, false));
             et.setSingleLine(true);
         } else {
-            int type = InputType.TYPE_CLASS_TEXT;
-            if (multiline) {
-                type |= InputType.TYPE_TEXT_FLAG_MULTI_LINE;
-                et.setSingleLine(false);
-                et.setMinLines(2);
-                et.setGravity(Gravity.TOP | Gravity.START);
-            } else {
-                et.setSingleLine(true);
-            }
-            et.setInputType(type);
+            et.setSingleLine(true);
+            et.setInputType(InputType.TYPE_CLASS_TEXT);
         }
 
         FrameLayout box = new FrameLayout(c);

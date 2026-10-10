@@ -454,12 +454,9 @@ public class CountView extends FrameLayout {
 
         TextView label = Ui.tvMedium(c, z.name, 14, Ui.TEXT);
         label.setGravity(Gravity.CENTER);
-        label.setSingleLine(true);
-        label.setMinWidth(Ui.dp(c, 36));
         label.setBackground(Ui.round(10, Ui.SOFT, c));
         label.setPadding(Ui.dp(c, 12), Ui.dp(c, 7), Ui.dp(c, 12), Ui.dp(c, 7));
-        row.addView(label);
-        row.addView(new View(c), Ui.lp(0, 1, 1f));
+        row.addView(label, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         // 加减按钮做大做宽，手指好按；平板/手机各用一档尺寸
         int bw = Ui.tablet(c, 58, 48), bh = Ui.tablet(c, 52, 44);

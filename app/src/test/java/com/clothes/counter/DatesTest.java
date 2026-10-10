@@ -2,6 +2,8 @@ package com.clothes.counter;
 
 import static org.junit.Assert.assertEquals;
 
+import java.util.Calendar;
+
 import org.junit.Test;
 
 /**
@@ -114,13 +116,19 @@ public class DatesTest {
 
     @Test
     public void pretty_带月份日期和星期() {
-        assertEquals("1月1日 周四", Dates.pretty("2026-01-01"));
-        assertEquals("9月14日 周一", Dates.pretty("2026-09-14"));
+        assertEquals("2000年1月1日 周六", Dates.pretty("2000-01-01"));
+        assertEquals("2001年9月14日 周五", Dates.pretty("2001-09-14"));
+        int year = Calendar.getInstance().get(Calendar.YEAR);
+        Calendar day = Calendar.getInstance();
+        day.set(year, Calendar.SEPTEMBER, 14);
+        assertEquals(false, Dates.pretty(Dates.fmt(day)).contains("年"));
     }
 
     @Test
     public void prettyRange_同年两端都带月日() {
-        assertEquals("9月7日 - 9月13日", Dates.prettyRange("2026-09-07", "2026-09-13"));
+        assertEquals("2000年9月7日 - 2000年9月13日", Dates.prettyRange("2000-09-07", "2000-09-13"));
+        int year = Calendar.getInstance().get(Calendar.YEAR);
+        assertEquals("9月7日 - 9月13日", Dates.prettyRange(year + "-09-07", year + "-09-13"));
     }
 
     @Test

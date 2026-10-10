@@ -84,18 +84,19 @@ public final class Dates {
         return fmt(c);
     }
 
-    /** 例：9月11日 周五 */
+    /** 例：9月11日 周五；非今年的日期带年份。 */
     public static String pretty(String day) {
         Calendar c = parse(day);
-        return (c.get(Calendar.MONTH) + 1) + "月" + c.get(Calendar.DAY_OF_MONTH) + "日 " + weekCn(c);
+        return ymd(c, c.get(Calendar.YEAR) != Calendar.getInstance().get(Calendar.YEAR)) + " " + weekCn(c);
     }
 
-    /** 例：9月7日 - 9月13日；跨年时带上两侧年份（12月28日 - 1月3日 看不出是哪年） */
+    /** 例：9月7日 - 9月13日；跨年或非今年的区间带上两侧年份。 */
     public static String prettyRange(String a, String b) {
         Calendar ca = parse(a);
         Calendar cb = parse(b);
-        boolean crossYear = ca.get(Calendar.YEAR) != cb.get(Calendar.YEAR);
-        return ymd(ca, crossYear) + " - " + ymd(cb, crossYear);
+        boolean withYear = ca.get(Calendar.YEAR) != cb.get(Calendar.YEAR)
+                || ca.get(Calendar.YEAR) != Calendar.getInstance().get(Calendar.YEAR);
+        return ymd(ca, withYear) + " - " + ymd(cb, withYear);
     }
 
     private static String ymd(Calendar c, boolean withYear) {

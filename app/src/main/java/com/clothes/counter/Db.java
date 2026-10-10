@@ -412,6 +412,13 @@ public class Db extends SQLiteOpenHelper {
         return list;
     }
 
+    public int batchCount() {
+        Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM batch", null);
+        int n = c.moveToFirst() ? c.getInt(0) : 0;
+        c.close();
+        return n;
+    }
+
     public long batchTotal(long batchId) {
         Cursor c = getReadableDatabase().rawQuery(
                 "SELECT IFNULL(SUM(cnt),0) FROM record WHERE batch_id=?", new String[]{String.valueOf(batchId)});

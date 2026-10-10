@@ -59,7 +59,7 @@ public class ManageView extends FrameLayout {
                 Ui.lpTop(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, 6, c));
 
         TextView addGroup = Ui.btnPrimary(c, "＋  新建分组");
-        addGroup.setOnClickListener(v -> Ui.input(c, "新建分组", "例如：1组 / A区 / 张三", "", false, s -> {
+        addGroup.setOnClickListener(v -> Ui.input(c, "新建分组", "例如：1组 / A区 / 张三", "", s -> {
             if (s.isEmpty()) {
                 Ui.toast(c, "分组名不能为空");
                 return false;
@@ -105,7 +105,7 @@ public class ManageView extends FrameLayout {
         head.addView(Ui.tvBold(c, g.name, 17, Ui.TEXT), Ui.lp(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         head.addView(tinyBtn(c, "重命名", false, v ->
-                Ui.input(c, "重命名分组", "分组名称", g.name, false, s -> {
+                Ui.input(c, "重命名分组", "分组名称", g.name, s -> {
                     if (s.isEmpty()) {
                         Ui.toast(c, "分组名不能为空");
                         return false;
@@ -209,7 +209,7 @@ public class ManageView extends FrameLayout {
             chip.setOnClickListener(v -> Ui.pick(c, "尺码「" + z.name + "」", new String[]{"重命名", "删除"},
                     which -> {
                         if (which == 0) {
-                            Ui.input(c, "重命名尺码", "尺码名称", z.name, false, s2 -> {
+                            Ui.input(c, "重命名尺码", "尺码名称", z.name, s2 -> {
                                 if (s2.isEmpty()) {
                                     Ui.toast(c, "尺码名不能为空");
                                     return false;
@@ -240,7 +240,7 @@ public class ManageView extends FrameLayout {
         // 一次加一个，直接写名字就行
         TextView addSize = Ui.btnDash(c, "＋ 加尺码", Ui.PRIMARY, 38);
         addSize.setOnClickListener(v -> Ui.input(c, "加一个尺码",
-                "直接写尺码名，例如 -4 / XL", "", false, name -> {
+                "直接写尺码名，例如 -4 / XL", "", name -> {
                     if (name.isEmpty()) {
                         Ui.toast(c, "尺码名不能为空");
                         return false;
@@ -269,13 +269,12 @@ public class ManageView extends FrameLayout {
         card.addView(Ui.tvBold(c, "计数期", 15, Ui.TEXT));
 
         Db.Batch cur = db.currentBatch();
-        List<Db.Batch> all = db.batches();
         if (cur != null) {
             card.addView(Ui.tv(c, "当前：" + cur.name + " · 从 " + Dates.pretty(cur.startDay) + " 开始",
                             12.5f, Ui.TEXT2),
                     Ui.lpTop(ViewGroup.LayoutParams.WRAP_CONTENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT, 8, c));
-            card.addView(Ui.tv(c, "已计 " + db.batchTotal(cur.id) + " 件 · 一共 " + all.size() + " 期",
+            card.addView(Ui.tv(c, "已计 " + cur.total + " 件 · 一共 " + db.batchCount() + " 期",
                             12.5f, Ui.TEXT2),
                     Ui.lpTop(ViewGroup.LayoutParams.WRAP_CONTENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT, 3, c));
@@ -288,13 +287,13 @@ public class ManageView extends FrameLayout {
         TextView go = Ui.btnPrimary(c, "开启新计数");
         go.setOnClickListener(v -> {
             Db.Batch cu = db.currentBatch();
-            long sum = cu == null ? 0 : db.batchTotal(cu.id);
+            long sum = cu == null ? 0 : cu.total;
             if (sum == 0) {
                 Ui.toast(c, "当前这一期还没数过，先去「计数」页记一笔");
                 return;
             }
             Ui.input(c, "开启新计数（默认 " + db.nextBatchName() + "）",
-                    "期名，可改成客户名", db.nextBatchName(), false, name -> {
+                    "期名，可改成客户名", db.nextBatchName(), name -> {
                         if (name.isEmpty()) {
                             Ui.toast(c, "期名不能为空");
                             return false;

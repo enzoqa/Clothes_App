@@ -5,6 +5,7 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import android.content.Context;
+import android.database.Cursor;
 import android.database.sqlite.SQLiteException;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -172,16 +173,24 @@ public class DbWriteTest {
         Db.Group g = db.loadAll().get(0);
         int sizesBefore = db.loadAll().get(0).styles.get(0).sizes.size();
 
+        db.getWritableDatabase().execSQL("CREATE TEMP TRIGGER fail_second_size BEFORE INSERT ON size"
+                + " WHEN NEW.name='-9' BEGIN SELECT RAISE(ABORT,'size write failed'); END");
         try {
-            // name 参数只影响款式，尺码那一批 defaults 是好的 —— 这里用 null 货号触发约束失败
-            db.addStyle(g.id, null, "坏款式", new String[]{"-8"});
-            fail("货号为 null 应当抛 SQLiteException");
+            // 款式和第一个尺码写入后，第二个尺码失败；必须全部回滚。
+            db.addStyle(g.id, "9999", "坏款式", new String[]{"-8", "-9"});
+            fail("第二个尺码写入应当抛 SQLiteException");
         } catch (SQLiteException expected) {
-            // 正确
+            assertTrue("应当由第二个尺码触发失败", expected.getMessage().contains("size write failed"));
+        } finally {
+            db.getWritableDatabase().execSQL("DROP TRIGGER fail_second_size");
         }
 
         Db.Group after = db.loadAll().get(0);
         assertEquals("失败之后不能多出款式", 1, after.styles.size());
         assertEquals("也不能多出尺码", sizesBefore, after.styles.get(0).sizes.size());
+        try (Cursor c = db.getReadableDatabase().rawQuery("SELECT COUNT(*) FROM size", null)) {
+            assertTrue(c.moveToFirst());
+            assertEquals("不能留下孤立尺码", sizesBefore, c.getInt(0));
+        }
     }
 }
