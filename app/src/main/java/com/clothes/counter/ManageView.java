@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -59,19 +60,8 @@ public class ManageView extends FrameLayout {
                 Ui.lpTop(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, 6, c));
 
         TextView addGroup = Ui.btnPrimary(c, "＋  新建分组");
-        addGroup.setOnClickListener(v -> Ui.input(c, "新建分组", "例如：1组 / A区 / 张三", "", s -> {
-            if (s.isEmpty()) {
-                Ui.toast(c, "分组名不能为空");
-                return false;
-            }
-            if (db.groupNameTaken(s, -1)) {
-                Ui.toast(c, "已经有叫「" + s + "」的分组了，换个名字");
-                return false;
-            }
-            if (!Ui.save(c, () -> db.addGroup(s))) return false;
-            reload();
-            return true;
-        }));
+        addGroup.setOnClickListener(v -> Ui.input(c, "新建分组", "例如：1组 / A区 / 张三", "",
+                InputDialog.target("addGroup", -1)));
         root.addView(addGroup, Ui.lpTop(LayoutParams.MATCH_PARENT, Ui.dp(c, 52), 14, c));
 
         List<Db.Group> groups = db.loadAll();
@@ -105,19 +95,7 @@ public class ManageView extends FrameLayout {
         head.addView(Ui.tvBold(c, g.name, 17, Ui.TEXT), Ui.lp(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         head.addView(tinyBtn(c, "重命名", false, v ->
-                Ui.input(c, "重命名分组", "分组名称", g.name, s -> {
-                    if (s.isEmpty()) {
-                        Ui.toast(c, "分组名不能为空");
-                        return false;
-                    }
-                    if (db.groupNameTaken(s, g.id)) {
-                        Ui.toast(c, "已经有叫「" + s + "」的分组了，换个名字");
-                        return false;
-                    }
-                    if (!Ui.save(c, () -> db.renameGroup(g.id, s))) return false;
-                    reload();
-                    return true;
-                })));
+                Ui.input(c, "重命名分组", "分组名称", g.name, InputDialog.target("renameGroup", g.id))));
         head.addView(tinyBtn(c, "删除", true, v -> {
             if (db.groupHasRecords(g.id)) {
                 Ui.toast(c, "「" + g.name + "」已记过账，不能删除；要改就点「重命名」");
@@ -142,28 +120,20 @@ public class ManageView extends FrameLayout {
         }
 
         for (Db.Style s : g.styles) {
-            card.addView(styleBox(c, g.id, s), Ui.lpTop(LayoutParams.MATCH_PARENT,
+            card.addView(styleBox(c, s), Ui.lpTop(LayoutParams.MATCH_PARENT,
                     LayoutParams.WRAP_CONTENT, 10, c));
         }
 
         TextView addStyle = Ui.btnDash(c, "＋  添加款式（货号）", Ui.PRIMARY, 46);
         addStyle.setOnClickListener(v -> Ui.input2(c, "添加款式（会自动带上 -1、-2、-3）",
-                "货号（必填），例如 8123", "",
-                "款式名称（选填），例如 圆领T恤", "", (code, name) -> {
-                    if (db.styleCodeTaken(g.id, code, -1)) {
-                        Ui.toast(c, "「" + g.name + "」里已经有货号 " + code + " 了");
-                        return false;
-                    }
-                    if (!Ui.save(c, () -> db.addStyle(g.id, code, name, DEFAULT_SIZES))) return false;
-                    reload();
-                    return true;
-                }));
+                "货号（必填），例如 8123", "", "款式名称（选填），例如 圆领T恤", "",
+                InputDialog.target("addStyle", g.id)));
         card.addView(addStyle, Ui.lpTop(LayoutParams.MATCH_PARENT, Ui.dp(c, 46), 12, c));
 
         return card;
     }
 
-    private View styleBox(final Context c, final long gid, final Db.Style s) {
+    private View styleBox(final Context c, final Db.Style s) {
         LinearLayout box = Ui.col(c);
         box.setBackground(Ui.round(14, Ui.SOFT, c));
         int p = Ui.dp(c, 12);
@@ -178,15 +148,8 @@ public class ManageView extends FrameLayout {
         }
         head.addView(names, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         head.addView(tinyBtn(c, "编辑", false, v ->
-                Ui.input2(c, "编辑款式", "货号", s.code, "款式名称", s.name, (code, name) -> {
-                    if (db.styleCodeTaken(gid, code, s.id)) {
-                        Ui.toast(c, "同组里已经有货号 " + code + " 了");
-                        return false;
-                    }
-                    if (!Ui.save(c, () -> db.updateStyle(s.id, code, name))) return false;
-                    reload();
-                    return true;
-                })));
+                Ui.input2(c, "编辑款式", "货号", s.code, "款式名称", s.name,
+                        InputDialog.target("updateStyle", s.id))));
         head.addView(tinyBtn(c, "删除", true, v -> {
             if (db.styleHasRecords(s.id)) {
                 Ui.toast(c, "货号「" + s.code + "」已记过账，不能删除；要改就点「编辑」");
@@ -209,19 +172,8 @@ public class ManageView extends FrameLayout {
             chip.setOnClickListener(v -> Ui.pick(c, "尺码「" + z.name + "」", new String[]{"重命名", "删除"},
                     which -> {
                         if (which == 0) {
-                            Ui.input(c, "重命名尺码", "尺码名称", z.name, s2 -> {
-                                if (s2.isEmpty()) {
-                                    Ui.toast(c, "尺码名不能为空");
-                                    return false;
-                                }
-                                if (db.sizeNameTaken(s.id, s2, z.id)) {
-                                    Ui.toast(c, "这款已经有「" + s2 + "」了");
-                                    return false;
-                                }
-                                if (!Ui.save(c, () -> db.renameSize(z.id, s2))) return false;
-                                reload();
-                                return true;
-                            });
+                            Ui.input(c, "重命名尺码", "尺码名称", z.name,
+                                    InputDialog.target("renameSize", z.id));
                         } else {
                             if (db.sizeHasRecords(z.id)) {
                                 Ui.toast(c, "尺码「" + z.name + "」已记过账，不能删除；要改就选「重命名」");
@@ -240,19 +192,7 @@ public class ManageView extends FrameLayout {
         // 一次加一个，直接写名字就行
         TextView addSize = Ui.btnDash(c, "＋ 加尺码", Ui.PRIMARY, 38);
         addSize.setOnClickListener(v -> Ui.input(c, "加一个尺码",
-                "直接写尺码名，例如 -4 / XL", "", name -> {
-                    if (name.isEmpty()) {
-                        Ui.toast(c, "尺码名不能为空");
-                        return false;
-                    }
-                    if (db.sizeNameTaken(s.id, name, -1)) {
-                        Ui.toast(c, "这款已经有「" + name + "」了");
-                        return false;
-                    }
-                    if (!Ui.save(c, () -> db.addSize(s.id, name))) return false;
-                    reload();
-                    return true;
-                }));
+                "直接写尺码名，例如 -4 / XL", "", InputDialog.target("addSize", s.id)));
         flow.addView(addSize);
 
         box.addView(flow);
@@ -292,25 +232,52 @@ public class ManageView extends FrameLayout {
                 Ui.toast(c, "当前这一期还没数过，先去「计数」页记一笔");
                 return;
             }
-            Ui.input(c, "开启新计数（默认 " + db.nextBatchName() + "）",
-                    "期名，可改成客户名", db.nextBatchName(), name -> {
-                        if (name.isEmpty()) {
-                            Ui.toast(c, "期名不能为空");
-                            return false;
-                        }
-                        if (db.batchNameTaken(name)) {
-                            Ui.toast(c, "已经有一期叫「" + name + "」了，换个名字");
-                            return false;
-                        }
-                        // 写失败就只提示失败，绝不报「已开启」—— 之前 insert 返回 -1 也会照样报成功
-                        if (!Ui.save(c, () -> db.newBatch(name))) return false;
-                        Ui.toast(c, "已开启「" + name + "」，计数从 0 开始");
-                        reload();
-                        return true;
-                    });
+            String name = db.nextBatchName();
+            Ui.input(c, "开启新计数（默认 " + name + "）",
+                    "期名，可改成客户名", name, InputDialog.target("newBatch", -1));
         });
         card.addView(go, Ui.lpTop(LayoutParams.MATCH_PARENT, Ui.dp(c, 52), 12, c));
         return card;
+    }
+
+    /** 弹窗重建后仍按保存的对象提交；所有重名检查继续由 Db 执行。 */
+    boolean submitInput(Bundle target, String first, String second) {
+        Context c = getContext();
+        long id = target.getLong("id");
+        String action = target.getString("action", "");
+        boolean saved;
+        switch (action) {
+            case "addGroup":
+                saved = Ui.save(c, () -> db.addGroup(first));
+                break;
+            case "renameGroup":
+                saved = Ui.save(c, () -> db.renameGroup(id, first));
+                break;
+            case "addStyle":
+                saved = Ui.save(c, () -> db.addStyle(id, first, second, DEFAULT_SIZES));
+                break;
+            case "updateStyle":
+                saved = Ui.save(c, () -> db.updateStyle(id, first, second));
+                break;
+            case "addSize":
+                saved = Ui.save(c, () -> db.addSize(id, first));
+                break;
+            case "renameSize":
+                saved = Ui.save(c, () -> db.renameSize(id, first));
+                break;
+            case "newBatch":
+                if (db.batchNameTaken(first)) {
+                    Ui.toast(c, "已经有一期叫「" + first + "」了，换个名字");
+                    return false;
+                }
+                saved = Ui.save(c, () -> db.newBatch(first));
+                if (saved) Ui.toast(c, "已开启「" + first + "」，计数从 0 开始");
+                break;
+            default:
+                return false;
+        }
+        if (saved) reload();
+        return saved;
     }
 
     // ------------------------------------------------------------ 导出
@@ -375,7 +342,7 @@ public class ManageView extends FrameLayout {
             sb.append(csv(r.batchName)).append(',')
                     .append(csv(r.day)).append(',')
                     .append(csv(r.group)).append(',')
-                    .append(csv(r.code)).append(',')
+                    .append(csvCode(r.code)).append(',')
                     .append(csv(r.styleName)).append(',')
                     .append(csv(r.size)).append(',')
                     .append(r.cnt).append("\r\n");
@@ -385,6 +352,15 @@ public class ManageView extends FrameLayout {
         w.write(sb.toString());
         w.flush();
         return rows.size();
+    }
+
+    /** 仅用纯数字构造文本常量，避免 Excel 丢前导零或截断超过 15 位的货号。 */
+    static String csvCode(String code) {
+        if (code != null && code.matches("[0-9]+")
+                && ((code.length() > 1 && code.charAt(0) == '0') || code.length() > 15)) {
+            return "\"=\"\"" + code + "\"\"\"";
+        }
+        return csv(code);
     }
 
     /**

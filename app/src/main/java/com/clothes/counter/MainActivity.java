@@ -249,4 +249,24 @@ public class MainActivity extends Activity {
             manageView.onExportPicked(resultCode, data);
         }
     }
+
+    boolean submitInput(Bundle target, String first, String second) {
+        String action = target.getString("action", "");
+        if (!action.equals("count") && !action.equals("history")) {
+            return manageView.submitInput(target, first, second);
+        }
+        int count;
+        try {
+            count = first.isEmpty() ? 0 : Integer.parseInt(first);
+        } catch (NumberFormatException e) {
+            Ui.toast(this, "请输入 0 到 " + Db.MAX_COUNT + " 之间的件数");
+            return false;
+        }
+        // 始终写回打开弹窗时的期号和日期，不能按重建后的页面重新归期。
+        if (!Ui.save(this, () -> Db.get(this).setCount(target.getLong("batch"),
+                target.getLong("id"), target.getString("day"), count))) return false;
+        if (action.equals("count")) countView.reload();
+        else historyView.reload();
+        return true;
+    }
 }

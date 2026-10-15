@@ -3,6 +3,7 @@ package com.clothes.counter;
 import android.app.DatePickerDialog;
 import android.content.Context;
 import android.database.sqlite.SQLiteException;
+import android.os.Bundle;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
@@ -478,23 +479,11 @@ public class CountView extends FrameLayout {
             ((MainActivity) c).checkDayRollover();
             final String d = day;
             final long bid = db.batchIdOf(d);
+            Bundle target = InputDialog.target("count", z.id);
+            target.putLong("batch", bid);
+            target.putString("day", d);
             Ui.inputNumber(c, "修改 " + z.name + " · " + Dates.pretty(d) + " 的件数",
-                    "输入件数", String.valueOf(db.countOf(bid, z.id, d)), s -> {
-                        int n = 0;
-                        if (!s.isEmpty()) {
-                            try {
-                                n = Integer.parseInt(s);
-                            } catch (NumberFormatException e) {
-                                Ui.toast(c, "请输入数字");
-                                return false;
-                            }
-                        }
-                        final int cnt = n;
-                        // 写回刚读出来的那一期：弹窗里显示的就是这一期的数，不能写去别期
-                        if (!Ui.save(c, () -> db.setCount(bid, z.id, d, cnt))) return false;
-                        refreshNumbers();
-                        return true;
-                    });
+                    "输入件数", String.valueOf(db.countOf(bid, z.id, d)), target);
         });
 
         // 尺寸由 buttonSized 设定，这里只补左右间距；再传一次 LayoutParams 会把尺寸覆盖掉

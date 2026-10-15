@@ -265,23 +265,12 @@ public class HistoryView extends FrameLayout {
      * 改成 0 等于把这笔从这一期清掉，别的期不受影响。
      */
     private void editDetail(final Context c, final long batchId, String batchName, final Db.DetailRow r) {
+        Bundle target = InputDialog.target("history", r.szid);
+        target.putLong("batch", batchId);
+        target.putString("day", r.day);
         Ui.inputNumber(c, "修改「" + batchName + "」\n" + r.group + " · " + r.code
                         + " · " + r.size + " · " + Dates.pretty(r.day),
-                "输入件数", String.valueOf(r.cnt), s -> {
-                    int n = 0;
-                    if (!s.isEmpty()) {
-                        try {
-                            n = Integer.parseInt(s);
-                        } catch (NumberFormatException e) {
-                            Ui.toast(c, "请输入数字");
-                            return false;
-                        }
-                    }
-                    final int cnt = n;
-                    if (!Ui.save(c, () -> db.setCount(batchId, r.szid, r.day, cnt))) return false;
-                    reload();
-                    return true;
-                });
+                "输入件数", String.valueOf(r.cnt), target);
     }
 
     private View hintCard(String title, String sub) {

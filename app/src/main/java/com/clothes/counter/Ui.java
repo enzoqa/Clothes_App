@@ -8,18 +8,15 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.text.InputType;
-import android.text.method.DigitsKeyListener;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
-import android.widget.EditText;
-import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -281,120 +278,17 @@ public final class Ui {
 
     // ---------------------------------------------------------------- 弹窗
 
-    public interface TextCb {
-        /** 返回 false 表示校验没过（重名等）：弹窗不关、输入原样保留，用户可直接改。 */
-        boolean onText(String s);
+    public static void input(Context c, String title, String hint, String initial, Bundle target) {
+        InputDialog.show(c, title, hint, initial, null, null, false, target);
     }
 
-    /** 单输入框弹窗。 */
-    public static void input(Context c, String title, String hint, String initial, TextCb cb) {
-        inputCore(c, title, hint, initial, false, cb);
+    public static void inputNumber(Context c, String title, String hint, String initial, Bundle target) {
+        InputDialog.show(c, title, hint, initial, null, null, true, target);
     }
 
-    /** 数字键盘版单输入框：给「件数」这类纯数字输入用，从源头挡住非数字字符。 */
-    public static void inputNumber(Context c, String title, String hint, String initial, TextCb cb) {
-        inputCore(c, title, hint, initial, true, cb);
-    }
-
-    private static void inputCore(Context c, String title, String hint, String initial,
-                                  boolean numeric, TextCb cb) {
-        EditText et = new EditText(c);
-        et.setText(initial == null ? "" : initial);
-        et.setHint(hint);
-        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        et.setSelectAllOnFocus(true);
-        if (numeric) {
-            // 数字键盘 + 只放行 0-9 的过滤（无符号、无小数点），解析兜底仍在调用方
-            et.setInputType(InputType.TYPE_CLASS_NUMBER);
-            et.setKeyListener(DigitsKeyListener.getInstance(false, false));
-            et.setSingleLine(true);
-        } else {
-            et.setSingleLine(true);
-            et.setInputType(InputType.TYPE_CLASS_TEXT);
-        }
-
-        FrameLayout box = new FrameLayout(c);
-        int p = dp(c, 20);
-        box.setPadding(p, dp(c, 2), p, 0);
-        box.addView(et, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        final AlertDialog d = new AlertDialog.Builder(c)
-                .setTitle(title)
-                .setView(box)
-                .setPositiveButton("确定", null)
-                .setNegativeButton("取消", null)
-                .create();
-        d.show();
-        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            String s = et.getText().toString().trim();
-            // 本来就是空着让用户填的输入框，不允许交空白；
-            // 有初值的（比如“修改件数”）清空后提交按 0 处理，交给调用方。
-            if (s.isEmpty() && (initial == null || initial.isEmpty())) {
-                toast(c, "内容不能为空");
-                return;
-            }
-            // 校验不过（重名等）弹窗不关，输入保留，用户可以直接改
-            if (cb.onText(s)) {
-                hideKeyboard(c, et);
-                d.dismiss();
-            }
-        });
-        et.requestFocus();
-        showKeyboard(c, et);
-    }
-
-    /** 双输入框弹窗（款式：货号 + 名称）。 */
     public static void input2(Context c, String title, String hint1, String val1,
-                              String hint2, String val2, TextCb2 cb) {
-        LinearLayout box = new LinearLayout(c);
-        box.setOrientation(LinearLayout.VERTICAL);
-        int p = dp(c, 20);
-        box.setPadding(p, dp(c, 2), p, 0);
-
-        EditText e1 = new EditText(c);
-        e1.setHint(hint1);
-        e1.setText(val1 == null ? "" : val1);
-        e1.setSingleLine(true);
-        e1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        box.addView(e1, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        EditText e2 = new EditText(c);
-        e2.setHint(hint2);
-        e2.setText(val2 == null ? "" : val2);
-        e2.setSingleLine(true);
-        e2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        box.addView(e2, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        final AlertDialog d = new AlertDialog.Builder(c)
-                .setTitle(title)
-                .setView(box)
-                .setPositiveButton("确定", null)
-                .setNegativeButton("取消", null)
-                .create();
-        d.show();
-        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            String a = e1.getText().toString().trim();
-            String b = e2.getText().toString().trim();
-            if (a.isEmpty()) {
-                toast(c, "货号不能为空");
-                return;
-            }
-            // 校验不过（同组重名货号等）弹窗不关，两个框的输入都保留
-            if (cb.onText(a, b)) {
-                hideKeyboard(c, e1);
-                d.dismiss();
-            }
-        });
-        e1.requestFocus();
-        showKeyboard(c, e1);
-    }
-
-    public interface TextCb2 {
-        /** 返回 false 表示校验没过：弹窗不关、输入保留。 */
-        boolean onText(String a, String b);
+                              String hint2, String val2, Bundle target) {
+        InputDialog.show(c, title, hint1, val1, hint2, val2, false, target);
     }
 
     public interface ConfirmCb {
