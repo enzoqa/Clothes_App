@@ -4,8 +4,15 @@ plugins {
 
 def releaseSigning = new Properties()
 def releaseSigningFile = rootProject.file('.local-signing/signing.properties')
+def hasReleaseSigning = false
 if (releaseSigningFile.exists()) {
     releaseSigningFile.withInputStream { releaseSigning.load(it) }
+    def missing = ['storeFile', 'storePassword', 'keyAlias', 'keyPassword']
+            .findAll { !releaseSigning.getProperty(it) }
+    if (!missing.isEmpty()) {
+        throw new GradleException(".local-signing/signing.properties 缺少字段: " + missing.join(', '))
+    }
+    hasReleaseSigning = true
 }
 
 android {
@@ -23,7 +30,7 @@ android {
 
     signingConfigs {
         release {
-            if (!releaseSigning.isEmpty()) {
+            if (hasReleaseSigning) {
                 storeFile rootProject.file(releaseSigning.getProperty('storeFile'))
                 storePassword releaseSigning.getProperty('storePassword')
                 keyAlias releaseSigning.getProperty('keyAlias')
@@ -38,7 +45,11 @@ android {
         }
         release {
             minifyEnabled false
-            signingConfig signingConfigs.release
+            // 没有 .local-signing 时不要挂一个空签名配置，否则 AGP 会在签名校验阶段直接报错，
+            // 连 assembleRelease 都跑不到「产物未签名」这一步。正式出包仍需恢复该目录。
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 

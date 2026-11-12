@@ -262,6 +262,11 @@ public class MainActivity extends Activity {
             Ui.toast(this, "请输入 0 到 " + Db.MAX_COUNT + " 之间的件数");
             return false;
         }
+        // 输入过滤器之外（粘贴 / 无障碍服务写入）漏进来的负数会被当成清零，这里先挡掉。
+        if (count < 0) {
+            Ui.toast(this, "请输入 0 到 " + Db.MAX_COUNT + " 之间的件数");
+            return false;
+        }
         // 始终写回打开弹窗时的期号和日期，不能按重建后的页面重新归期。
         if (!Ui.save(this, () -> Db.get(this).setCount(target.getLong("batch"),
                 target.getLong("id"), target.getString("day"), count))) return false;

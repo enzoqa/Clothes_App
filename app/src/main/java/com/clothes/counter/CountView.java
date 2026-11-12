@@ -216,7 +216,8 @@ public class CountView extends FrameLayout {
     }
 
     /** 点日期弹日期选择器：上限今天；选完直接切到那天，期归属照常按日期算。 */
-    private void pickDate() {        Calendar init = Dates.parse(day);
+    private void pickDate() {
+        Calendar init = Dates.parse(day);
         DatePickerDialog dlg = new DatePickerDialog(getContext(), (dp, y, m, d) -> {
             Calendar picked = Calendar.getInstance();
             picked.set(y, m, d);

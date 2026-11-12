@@ -89,4 +89,27 @@ public class CsvEscapeTest {
         assertEquals("", ManageView.csv(null));
         assertEquals("", ManageView.csv(""));
     }
+
+    // ------------------------------------------------------------ 货号文本保真
+
+    @Test
+    public void 前导零货号用文本常量保住零() {
+        assertEquals("\"=\"\"0123\"\"\"", ManageView.csvCode("0123"));
+    }
+
+    @Test
+    public void 超过15位的纯数字货号不被科学计数法截断() {
+        assertEquals("\"=\"\"1234567890123456\"\"\"",
+                ManageView.csvCode("1234567890123456"));
+    }
+
+    @Test
+    public void 普通货号与空值仍走常规转义() {
+        assertEquals("8123", ManageView.csvCode("8123"));
+        assertEquals("123456789012345", ManageView.csvCode("123456789012345"));
+        // 「-1」是默认尺码名，不走文本常量，也不该被加公式前缀
+        assertEquals("-1", ManageView.csvCode("-1"));
+        assertEquals("", ManageView.csvCode(null));
+        assertEquals("", ManageView.csvCode(""));
+    }
 }

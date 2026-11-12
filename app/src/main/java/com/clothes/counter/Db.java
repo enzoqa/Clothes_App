@@ -442,6 +442,14 @@ public class Db extends SQLiteOpenHelper {
      * 用 insertOrThrow：开期失败绝对不能只返回 -1 让界面报「已开启」。
      */
     public long newBatch(String name) {
+        // 与分组 / 款式 / 尺码保持一致：空名和重名由数据层自己兜底，
+        // 不能只靠某个调用方记得先查——否则 nextBatchName() 的「默认名一定可用」也会被破坏。
+        if (name == null || name.trim().isEmpty()) {
+            throw new IllegalArgumentException("期名不能为空");
+        }
+        if (batchNameTaken(name)) {
+            throw new IllegalArgumentException("期名「" + name + "」已存在，换个名字");
+        }
         ContentValues cv = new ContentValues();
         cv.put("name", name);
         cv.put("start_day", Dates.today());
@@ -697,6 +705,11 @@ public class Db extends SQLiteOpenHelper {
      * 历史页「改这一期当天的记录」就是靠它 —— 不带期号的话只会改到最新那一期。
      */
     public void setCount(long batchId, long sizeId, String day, int n) {
+        // 与 addCount 的 MAX_COUNT 保护对齐：负数一旦漏进来会被 writeCount 当成「清零」删账，
+        // 界面看起来像保存成功、账却没了，所以在数据层直接拒绝。
+        if (n < 0) {
+            throw new IllegalArgumentException("件数不能小于 0");
+        }
         SQLiteDatabase d = getWritableDatabase();
         d.beginTransaction();
         try {

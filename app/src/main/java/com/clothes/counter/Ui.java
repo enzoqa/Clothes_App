@@ -161,7 +161,7 @@ public final class Ui {
             public void run() {
                 // 手指滑出按钮（pressed 被框架置回 false）就自停；框架不会因为滑回来
                 // 而恢复按压态，所以滑出即视为取消本次按压（与系统按钮的取消语义一致）
-                if (!v.isPressed()) return;
+                if (!v.isPressed() || !v.isShown()) return;
                 step.run();
                 h.postDelayed(this, intervalMillis);
             }
@@ -174,7 +174,7 @@ public final class Ui {
                     repeating[0] = false;
                     h.postDelayed(() -> {
                         // 手指还压着才起发；若已抬起（isPressed=false）说明是短按，交给 UP 结算
-                        if (view.isPressed()) {
+                        if (view.isPressed() && view.isShown()) {
                             repeating[0] = true;
                             step.run();
                             h.postDelayed(repeater, intervalMillis);
@@ -197,6 +197,20 @@ public final class Ui {
             return false;
         });
         v.setOnClickListener(view -> step.run());
+        // 按住期间页面可能被整页重建（跨午夜 rollover）或移除，按钮会脱离窗口。
+        // 这时框架不一定再发 ACTION_CANCEL，连发任务必须主动停掉，避免在后台继续写库。
+        v.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View view) {
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(View view) {
+                h.removeCallbacksAndMessages(null);
+                view.setPressed(false);
+                repeating[0] = false;
+            }
+        });
     }
 
     /** 次级小按钮：浅底（重命名 / 编辑）。 */

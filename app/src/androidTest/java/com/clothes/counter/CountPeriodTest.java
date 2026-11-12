@@ -2,6 +2,7 @@ package com.clothes.counter;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.fail;
 
 import android.content.ContentValues;
 import android.content.Context;
@@ -526,5 +527,35 @@ public class CountPeriodTest {
         db.addCount(sz, today, -1);
         assertEquals(0, db.countOf(bid, sz, today));
         assertEquals("别的日期的账不能被带走", 5, db.countOf(bid, sz, other));
+    }
+
+    @Test
+    public void 期名重名或为空时数据层直接拒绝() {
+        db.newBatch("第二期");
+        try {
+            db.newBatch("第二期");
+            fail("重名期必须被拒绝");
+        } catch (IllegalArgumentException expected) {
+            // 与界面提示同样的语义：数据层自己兜底，不依赖调用方先查
+        }
+        try {
+            db.newBatch("   ");
+            fail("空期名必须被拒绝");
+        } catch (IllegalArgumentException expected) {
+        }
+    }
+
+    @Test
+    public void 件数设为负数会被拒绝_不能当成清零删账() {
+        long sz = firstSizeId();
+        String today = Dates.today();
+        long bid = db.batchIdOf(today);
+        db.setCount(sz, today, 3);
+        try {
+            db.setCount(sz, today, -1);
+            fail("负数必须在数据层被拒绝");
+        } catch (IllegalArgumentException expected) {
+        }
+        assertEquals("被拒绝之后账必须原样还在", 3, db.countOf(bid, sz, today));
     }
 }
